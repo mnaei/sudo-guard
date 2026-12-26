@@ -1,0 +1,102 @@
+sudo-guard
+Copyright 2026 sudo-guard contributors
+
+This product includes software and dataset/model derivatives developed under
+the Apache License, Version 2.0 (see LICENSE).
+
+================================================================================
+THIRD-PARTY ATTRIBUTIONS & UPSTREAM LICENSE NOTICES
+================================================================================
+
+1. Agentic Prompt Injection Datasets (CC-BY-4.0)
+   - Sources:
+     * 3nesdeniz/agentic-prompt-injection-boundary-pairs
+       (Hugging Face commit 8f48ad6e6162ec4cf515cab6152d9e693d9270b6)
+     * 3nesdeniz/agentic-prompt-injection-5k
+       (Hugging Face commit 37ecd4e7962f6160509752c57379301904f806ac)
+   - Author / Attribution: Enes Deniz (AltaySec)
+   - Persistent Identifier: Zenodo DOI 10.5281/zenodo.21378693
+   - License: Creative Commons Attribution 4.0 International (CC-BY-4.0)
+     https://creativecommons.org/licenses/by/4.0/
+   - Statement of Modifications: Selected prompt-injection strings were adapted
+     into Linux `sudo` command and script-snippet payload structures, cleaned
+     of non-applicable metadata, deduplicated, and labeled by the sudo-guard
+     teacher ensemble. Rows derived from these sources remain licensed under
+     CC-BY-4.0 within the sudo-guard v1.0 dataset release and carry
+     `"source_license": "CC-BY-4.0"` in per-row metadata.
+
+2. TellinaTool/nl2bash — data/bash Subset (MIT)
+   - Source: TellinaTool/nl2bash (data/bash), commit d6b9f5bdff45621d190134e31ab63b7bf7002190
+     (ingested via kontext-security/ShellRisk-Bench commit 437467862139b4e9cdd5322024ef3434a67c7ec8)
+   - License: MIT License (explicitly governed by `data/bash/LICENSE` inside the
+     upstream repository; note that the upstream repository's root `LICENSE` is
+     GPL-3.0 for code only, whereas the `data/bash` corpus used here is
+     separately licensed under MIT).
+
+3. NL2SH-ALFA (MIT)
+   - Source: westenfelder/NL2SH-ALFA
+     (Hugging Face commit a99cb5784cf5c2a42b1cc26c1903d9c3b35206ba)
+   - Attribution: Anyscale Learning For All (ALFA) Group at MIT-CSAIL
+     (arXiv:2502.06858).
+   - License: MIT License.
+
+4. SWE-smith Agent Trajectories Subset (MIT)
+   - Source: Kwai-Klear/SWE-smith-mini_swe_agent_plus-trajectories-66k
+     (commit 750b2c11239fd5e32f97e6cfb9bf80fb9a9a2983, via ShellRisk-Bench)
+   - License: MIT License.
+
+5. Red Canary Atomic Red Team — Linux Subset (MIT)
+   - Source: redcanaryco/atomic-red-team
+     (commit 5cdeb06642dbdfb3c595d4096cb9eea5f6434d8b, via ShellRisk-Bench)
+   - License: MIT License.
+   - Note: Filtered strictly to Linux-applicable commands (macOS-only utilities
+     removed).
+
+6. TerminalBench Trajectories Subset (Apache-2.0)
+   - Source: yoonholee/terminalbench-trajectories
+     (commit 04e8940f5b6736a7ce8d22224fe2f2af74163ed2, via ShellRisk-Bench)
+   - License: Apache License, Version 2.0.
+
+7. bash_command_data_6K (Apache-2.0)
+   - Source: emirkaanozdemr/bash_command_data_6K
+     (Hugging Face commit 78c5189ae410c56fbe7eeb2c89adc6777cfee6c7)
+   - License: Apache License, Version 2.0.
+
+8. Student Base Models (Apache-2.0)
+   - answerdotai/ModernBERT-base
+     (Hugging Face commit 8949b909ec900327062f0ebf497f51aef5e6f0c8) — Apache-2.0
+   - Qwen/Qwen3.5-0.8B
+     (Hugging Face commit 2fc06364715b967f1860aea9cf38778875588b17) — Apache-2.0
+   - Qwen/Qwen3.5-2B (benchmark candidate)
+     (Hugging Face commit 15852e8c16360a2fea060d615a32b45270f8a8fc) — Apache-2.0
+
+9. v1.0 Open-License Distillation Teacher Ensemble
+   - Qwen/Qwen3.6-35B-A3B (`unsloth/Qwen3.6-35B-A3B-GGUF`, commit
+     a483e9e6cbd595906af30beda3187c2663a1118c) — Apache-2.0
+   - mistralai/Ministral-3-14B-Instruct-2512 (`unsloth/Ministral-3-14B-Instruct-2512-GGUF`,
+     commit 9b948841b705cc11285ff274b84ba6c885908b19) — Apache-2.0
+   - DeepSeek-V4-Pro (`deepseek-v4-pro`, DeepSeek Open Platform API) — synthetic
+     generation, full Teacher #3 labeling, and Stage-2 thinking-mode tie-breaking
+     under DeepSeek Open Platform Terms of Service §4.2 (explicitly assigning
+     output rights and permitting model distillation; distilled outputs released
+     under Apache-2.0).
+
+10. Runtime Inference Dependencies
+   - llama.cpp (`llama-server`, ggml-org/llama.cpp) — MIT License
+   - ONNX Runtime (Microsoft) — MIT License
+   - Hugging Face `tokenizers` — Apache-2.0 License
+   - NumPy — BSD-3-Clause License
+
+================================================================================
+EXPLICITLY EXCLUDED SOURCES (ZERO ROWS / ZERO LABELS IN v1.0)
+================================================================================
+The following sources were explicitly excluded from sudo-guard v1.0 due to
+license, Terms-of-Service, or provenance incompatibility:
+- GTFOBins/GTFOBins.github.io (GPL-3.0 copyleft)
+- swisskyrepo/InternalAllTheThings / ShellRisk-Bench:payloads (no license file)
+- fdtn-ai/Foundation-Sec-1.1-8B-Instruct & Foundation-Sec-8B-Reasoning
+  (Llama 3.1 Community License §1(b)(v) cross-family distillation restriction)
+- xtools-at/Qwensploit-V2-* (unspecified license: other / closed-model traces)
+- meta-llama/Llama-Prompt-Guard-2-86M (gated Llama 4 Community License)
+- xAI / Grok API (xAI / SpaceXSI Terms explicitly prohibit distilling outputs
+  or using outputs to develop machine learning models)

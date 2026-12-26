@@ -1,0 +1,42 @@
+[Unit]
+Description=sudo-guard isolated local calibrated sudo approval daemon
+After=local-fs.target
+
+[Service]
+Type=simple
+User=sudo-guard
+Group=sudo-guard
+Nice=10
+ExecStart=/opt/sudo-guard/.venv/bin/sudo-guardd
+Restart=on-failure
+RestartSec=3
+TimeoutStartSec=180
+
+# Strong isolation: private network (loopback only), no home access, read-only /opt
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+ReadOnlyPaths=/opt/sudo-guard
+ReadWritePaths=/var/log/sudo-guard
+RuntimeDirectory=sudo-guard
+RuntimeDirectoryMode=0750
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target
