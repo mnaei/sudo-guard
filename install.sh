@@ -5,7 +5,7 @@ usage() {
   cat <<'EOF'
 Usage: sudo ./install.sh [OPTIONS]
 
-Install sudo-guard v1.0 as an isolated systemd service + PAM auth gate.
+Install sudo-guard v1.1.0 as an isolated systemd service + PAM auth gate.
 
 Environment variables / options:
   LLAMA_SRC       Directory containing CPU-capable llama-server (auto-detected if unset)
@@ -90,8 +90,20 @@ UV_BIN="${UV_BIN:-$(command -v uv 2>/dev/null || true)}"
 
 LLAMA_DIR="$(detect_llama_dir || true)"
 SYS1_SRC="${SYS1_SRC:-$REPO_DIR/models/modernbert}"
-MODEL_SRC="${MODEL_SRC:-$REPO_DIR/models/qwen08b-sudo-guard-v1-q8_0.gguf}"
-MANIFEST_SRC="${MANIFEST_SRC:-$REPO_DIR/manifests/artifacts.sha256}"
+if [ -z "${MODEL_SRC:-}" ]; then
+  if [ -f "$REPO_DIR/models/qwen08b-sudo-guard-v1.1-q8_0.gguf" ]; then
+    MODEL_SRC="$REPO_DIR/models/qwen08b-sudo-guard-v1.1-q8_0.gguf"
+  else
+    MODEL_SRC="$REPO_DIR/models/qwen08b-sudo-guard-v1-q8_0.gguf"
+  fi
+fi
+if [ -z "${MANIFEST_SRC:-}" ]; then
+  if [ -f "$REPO_DIR/manifests/runtime-v1.1.sha256" ]; then
+    MANIFEST_SRC="$REPO_DIR/manifests/runtime-v1.1.sha256"
+  else
+    MANIFEST_SRC="$REPO_DIR/manifests/artifacts.sha256"
+  fi
+fi
 
 if [ -z "$LLAMA_DIR" ] || [ ! -x "$LLAMA_DIR/llama-server" ]; then
   echo "llama-server not found. Install llama.cpp or set LLAMA_SRC=/path/to/llama/dir." >&2
@@ -126,11 +138,15 @@ fi
 
 # 2. Install isolated CPU-only llama-server binaries (omit GPU libs so GPUs are never touched)
 install -d -m 0755 -o root -g root "$DEST" "$DEST/bin" "$DEST/models" "$DEST/models/modernbert"
-install -m 0755 -o root -g root "$LLAMA_DIR/llama-server" "$DEST/bin/llama-server"
-for lib in "$LLAMA_DIR"/libllama*.so* "$LLAMA_DIR"/libmtmd*.so* "$LLAMA_DIR"/libggml.so* "$LLAMA_DIR"/libggml-base.so* "$LLAMA_DIR"/libggml-cpu*.so*; do
-  [ -e "$lib" ] || continue
-  cp -a "$lib" "$DEST/bin/"
-done
+LLAMA_DIR_REAL="$(readlink -f "$LLAMA_DIR")"
+DEST_BIN_REAL="$(readlink -f "$DEST/bin")"
+if [ "$LLAMA_DIR_REAL" != "$DEST_BIN_REAL" ]; then
+  install -m 0755 -o root -g root "$LLAMA_DIR/llama-server" "$DEST/bin/llama-server"
+  for lib in "$LLAMA_DIR"/libllama*.so* "$LLAMA_DIR"/libmtmd*.so* "$LLAMA_DIR"/libggml.so* "$LLAMA_DIR"/libggml-base.so* "$LLAMA_DIR"/libggml-cpu*.so*; do
+    [ -e "$lib" ] || continue
+    cp -a "$lib" "$DEST/bin/"
+  done
+fi
 chown -R root:root "$DEST/bin"
 chmod 0755 "$DEST/bin"
 
@@ -145,18 +161,18 @@ fi
 
 if [ -n "$UV_BIN" ] && [ -x "$UV_BIN" ]; then
   "$UV_BIN" pip install --python "$DEST/.venv/bin/python" --upgrade \
-    onnxruntime "tokenizers==0.21.4" numpy
+    onnxruntime "tokenizers==0.21.4" numpy "tree-sitter>=0.23.0" "tree-sitter-bash>=0.23.0"
   "$UV_BIN" pip install --python "$DEST/.venv/bin/python" --no-deps --reinstall "$REPO_DIR"
 else
   "$DEST/.venv/bin/pip" install --no-cache-dir --upgrade \
-    onnxruntime "tokenizers==0.21.4" numpy
+    onnxruntime "tokenizers==0.21.4" numpy "tree-sitter>=0.23.0" "tree-sitter-bash>=0.23.0"
   "$DEST/.venv/bin/pip" install --no-cache-dir --no-deps --force-reinstall "$REPO_DIR"
 fi
 chown -R root:root "$DEST/.venv"
 chmod -R a+rX "$DEST/.venv"
 
 # 4. Install System 1 (ModernBERT ONNX) and System 2 (GGUF) models (read-only for sudo-guard)
-for f in model.onnx tokenizer.json calibration.json tokenizer_config.json config.json; do
+for f in model.onnx model.int8.onnx tokenizer.json calibration.json tokenizer_config.json config.json; do
   if [ -f "$SYS1_SRC/$f" ]; then
     install -m 0640 -o root -g sudo-guard "$SYS1_SRC/$f" "$DEST/models/modernbert/$f"
   fi
@@ -170,11 +186,16 @@ if [ -f "$MANIFEST_SRC" ]; then
 else
   (
     cd "$DEST/models"
-    sha256sum \
-      "modernbert/model.onnx" \
-      "modernbert/tokenizer.json" \
-      "modernbert/calibration.json" \
-      "$MODEL_BASENAME" > "$DEST/models/artifacts.sha256"
+    SUM_FILES=(
+      "modernbert/model.onnx"
+      "modernbert/tokenizer.json"
+      "modernbert/calibration.json"
+      "$MODEL_BASENAME"
+    )
+    if [ -f "modernbert/model.int8.onnx" ]; then
+      SUM_FILES+=("modernbert/model.int8.onnx")
+    fi
+    sha256sum "${SUM_FILES[@]}" > "$DEST/models/artifacts.sha256"
   )
   chown root:sudo-guard "$DEST/models/artifacts.sha256"
   chmod 0640 "$DEST/models/artifacts.sha256"
@@ -304,5 +325,5 @@ if ! grep -Fq "pam_sudo_guard_helper.py" "$PAM_FILE"; then
   rm -f "$PAM_TMP"
 fi
 
-echo "sudo-guard v1.0 installed and active!"
+echo "sudo-guard v1.1.0 installed and active!"
 systemctl status --no-pager -n 10 sudo-guard.service

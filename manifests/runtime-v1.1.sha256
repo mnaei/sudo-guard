@@ -1,0 +1,9 @@
+# sudo-guard v1.1.0 runtime artifact SHA-256 manifest
+# Exact cryptographic digests pinned to v1.1.0 release weights (matching manifests/artifacts.sha256)
+6f23883ef4a7e9d24e8633e0ae4f96a7455fd3739ed540d1f6e7d9d06a6a2881  modernbert/model.onnx
+6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30  modernbert/tokenizer.json
+5926e6ec4294f80294bd98d9176defa9fbae7f140525d06a1da987488e74a973  modernbert/tokenizer_config.json
+870039fc339eb94dde853d39251313143b23480ac8c371b1702857e0501f946e  modernbert/config.json
+d9af30bf22844f9d54f00a73a3e476bb82448b682824d63cfb3970dfb20f7278  modernbert/calibration.json
+be0be603994e5274c3e5ffaaafdf002bdddf7783b073af2cc44b4fd209a1f7d5  qwen08b-sudo-guard-v1.1-q8_0.gguf
+9eaeb1637f59a7c625f4d911dd358914095f121fddc0b710c932f253513595f0  qwen08b-sudo-guard-v1.1-q4_k_m.gguf

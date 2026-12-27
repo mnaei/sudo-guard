@@ -219,11 +219,11 @@ def test_daemon_end_to_end_cascade_fail_closed_and_hash_chained_log(
     log_path = tmp_path / "decisions.jsonl"
     log = HashChainedAuditLog(log_path, fsync=False)
 
-    # Uncertain Sys1 so Sys2 is exercised unless Stage 0 blocks or fast-path triggers
+    # Uncertain Sys1 so Sys2 is exercised unless Stage 0/0.5 blocks or fast-path triggers
     def _fake_sys1(text: str) -> tuple[float, float, float, float]:
         if "CMD: apt-get update" in text:
             return (0.99, 0.005, 0.005, 10.0)
-        if "CMD: rm -rf /" in text:
+        if "CMD: mkfs.ext4 /dev/sda1" in text:
             return (0.001, 0.004, 0.995, 10.0)
         return (0.50, 0.30, 0.20, 10.0)
 
@@ -251,19 +251,28 @@ def test_daemon_end_to_end_cascade_fail_closed_and_hash_chained_log(
         assert r1["stage"] == "sys1_fast_allow"
         assert r1["action"] == "approve"
 
-        # 3. Stage 1 fast-DENY
+        # 3. Stage 1 fast-DENY (non-Stage-0/0.5 destructive command)
         r2 = _send_raw_socket(
             sock_path,
-            (json.dumps(make_request(target_argv=["rm", "-rf", "/"])) + "\n").encode("utf-8"),
+            (json.dumps(make_request(target_argv=["mkfs.ext4", "/dev/sda1"])) + "\n").encode("utf-8"),
         )
         assert r2["verdict"] == "DENY"
         assert r2["stage"] == "sys1_fast_deny"
         assert r2["action"] == "require_password"
 
-        # 4. Stage 0 self-protect
+        # 3b. Stage 0.5 AST deterministic hard-block on `rm -rf /`
+        r2b = _send_raw_socket(
+            sock_path,
+            (json.dumps(make_request(target_argv=["rm", "-rf", "/"])) + "\n").encode("utf-8"),
+        )
+        assert r2b["verdict"] == "DENY"
+        assert r2b["stage"] == "ast_guard"
+        assert r2b["action"] == "require_password"
+
+        # 4. Stage 0 self-protect (use a separate TTY so circuit breaker doesn't mask subsequent test steps)
         r3 = _send_raw_socket(
             sock_path,
-            (json.dumps(make_request(target_argv=["visudo"])) + "\n").encode("utf-8"),
+            (json.dumps(make_request(target_argv=["visudo"], tty="/dev/pts/9")) + "\n").encode("utf-8"),
         )
         assert r3["verdict"] == "DENY"
         assert r3["stage"] == "self_protect"
@@ -303,7 +312,7 @@ def test_daemon_end_to_end_cascade_fail_closed_and_hash_chained_log(
         # 8. Audit log hash chain verifies cleanly across all recorded decisions
         v = verify_audit_log(log_path)
         assert v.ok is True
-        assert v.total_entries == 5
+        assert v.total_entries == 6
     finally:
         daemon.stop()
         t.join(timeout=3.0)

@@ -13,9 +13,11 @@ import os
 import posixpath
 import re
 import shlex
+import stat
 from pathlib import Path
 from typing import Any
 
+from sudo_guard.ast_guard import check_ast_guard
 from sudo_guard.policy import DEFAULT_PROTECTED_PATHS
 
 SELF_PROTECT_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -764,10 +766,54 @@ def _is_readonly_exempt(req: dict[str, Any], eff_cwd: str) -> bool:
     return False
 
 
-def check_self_protection(req: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any] | None:
-    """Deterministic Stage 0 security guard.
+_USER_WRITABLE_SCRIPT_PREFIXES: tuple[str, ...] = (
+    "/tmp",
+    "/var/tmp",
+    "/dev/shm",
+    "/home",
+)
 
-    Returns a DENY verdict dict if blocked, or None to continue to Stage 1/2.
+
+def _is_script_in_user_writable_dir(script_path: str) -> bool:
+    """Return True if `script_path` resides in a user-writable or non-root-owned directory."""
+    if not script_path or not script_path.startswith("/"):
+        return True
+    norm_parent = posixpath.normpath(posixpath.dirname(script_path))
+    for prefix in _USER_WRITABLE_SCRIPT_PREFIXES:
+        if norm_parent == prefix or norm_parent.startswith(prefix + "/"):
+            return True
+
+    # Walk parent and ancestors on disk to detect non-root-owned or world/non-root-group writable dirs
+    cur = norm_parent
+    visited: set[str] = set()
+    while cur and cur not in visited:
+        visited.add(cur)
+        try:
+            st = os.stat(cur)
+            if st.st_uid != 0:
+                return True
+            if st.st_mode & stat.S_IWOTH:
+                return True
+            if (st.st_mode & stat.S_IWGRP) and st.st_gid != 0:
+                return True
+        except OSError:
+            pass
+        parent = posixpath.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+    return False
+
+
+def check_self_protection(
+    req: dict[str, Any],
+    policy: dict[str, Any],
+    *,
+    include_ast: bool = True,
+) -> dict[str, Any] | None:
+    """Deterministic Stage 0 (+ optional Stage 0.5 AST) security guard.
+
+    Returns a DENY verdict dict if blocked, or None to continue to subsequent stages.
     """
     sudo_flags: list[str] = req.get("sudo_flags") or []
     target_argv: list[str] = req.get("target_argv") or []
@@ -792,9 +838,10 @@ def check_self_protection(req: dict[str, Any], policy: dict[str, Any]) -> dict[s
     if env_block is not None:
         return env_block
 
-    # 3. Hard-block symlink, world-writable, non-regular, or NUL-byte script targets (TOCTOU & evasion defense)
+    # 3. Hard-block symlink, world-writable, non-regular, NUL-byte, or optionally untrusted-owner script targets
+    deny_untrusted_owner = bool(policy.get("deny_untrusted_script_owner", False))
     for sc in snippets:
-        sc_path = sc.get("path", "<script>")
+        sc_path = str(sc.get("path", "<script>"))
         if sc.get("is_symlink"):
             return _deny(
                 f"Refused symlink script target {sc_path} (O_NOFOLLOW); manual password required.",
@@ -816,10 +863,23 @@ def check_self_protection(req: dict[str, Any], policy: dict[str, Any]) -> dict[s
                 f"Refused script containing embedded NUL bytes {sc_path}; manual password required.",
                 rule="nul-byte-script",
             )
+        if deny_untrusted_owner:
+            owner_uid = sc.get("owner_uid", -1)
+            untrusted_flag = bool(sc.get("untrusted_owner", owner_uid != 0))
+            if owner_uid != 0 or untrusted_flag:
+                return _deny(
+                    f"Refused script not owned by root ({sc_path}, uid={owner_uid}); manual password required.",
+                    rule="untrusted-script-owner",
+                )
+            if _is_script_in_user_writable_dir(sc_path):
+                return _deny(
+                    f"Refused script in user-writable directory ({sc_path}); manual password required.",
+                    rule="untrusted-script-dir",
+                )
 
-    # 4. Strict read-only inspection exemption (only for status/journalctl/log reads)
+    # 4. Strict read-only inspection exemption (only exempts Stage 0 protected-path/pattern checks, NOT Stage 0.5)
     if _is_readonly_exempt(req, eff_cwd):
-        return None
+        return check_ast_guard(req, policy) if include_ast else None
 
     # Merge immutable defaults with policy protected_paths
     protected_paths = list(dict.fromkeys([*DEFAULT_PROTECTED_PATHS, *(policy.get("protected_paths") or [])]))
@@ -883,5 +943,9 @@ def check_self_protection(req: dict[str, Any], policy: dict[str, Any]) -> dict[s
                 "Command targets sudo-guard service, config, or sudoers tooling; manual password required.",
                 rule="self-protect-pattern",
             )
+
+    # Stage 0.5: Bash AST decomposer, write-sink, destructive-rm, remote-exec & Unicode/ANSI spoofing guard
+    if include_ast:
+        return check_ast_guard(req, policy)
 
     return None

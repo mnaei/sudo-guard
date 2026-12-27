@@ -1,11 +1,13 @@
-"""Isolated Unix-socket decision daemon for sudo-guard v1.0.
+"""Isolated Unix-socket decision daemon for sudo-guard v1.1.
 
 Security controls:
   - Startup SHA-256 verification of ONNX/tokenizer/calibration/GGUF artifacts (fail-closed)
   - SO_PEERCRED Unix socket peer UID verification (uid 0 only by default)
   - Restrictive umask before socket bind + bounded payload size (256 KiB) + concurrency limit
-  - Strict v1.0 schema validation
-  - Stage 0 deterministic self-protection -> Stage 1 ModernBERT ONNX -> Stage 2 Qwen GGUF
+  - Strict v1 schema validation (`schema_version: 1`)
+  - Stage 0 deterministic self-protection -> Stage 0.5 Bash AST & write-sink guard
+    -> Per-(user, tty) session circuit breaker -> Subordinate declarative policy rules
+    -> Stage 1 calibrated ModernBERT ONNX (CRC) -> Stage 2 Qwen GGUF
   - Tamper-evident SHA-256 hash-chained audit log
 """
 
@@ -24,12 +26,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from sudo_guard.ast_guard import check_ast_guard
 from sudo_guard.audit_log import HashChainedAuditLog
 from sudo_guard.auditor import LlamaSupervisor
+from sudo_guard.circuit_breaker import SessionCircuitBreaker
 from sudo_guard.policy import (
     DEFAULT_LOG_PATH,
     DEFAULT_POLICY_PATH,
     DEFAULT_SOCKET_PATH,
+    evaluate_policy_rules,
     load_policy,
     verify_artifacts,
 )
@@ -124,6 +129,7 @@ class SudoGuardDaemon:
         max_concurrency: int = DEFAULT_MAX_CONCURRENCY,
         verified_artifacts: dict[str, str] | None = None,
         read_timeout: float = 5.0,
+        circuit_breaker: SessionCircuitBreaker | None = None,
     ) -> None:
         self.policy = policy
         self.router = router
@@ -133,21 +139,36 @@ class SudoGuardDaemon:
         self.allowed_uids = allowed_uids
         self.verified_artifacts = verified_artifacts or {}
         self.read_timeout = read_timeout
+        self.circuit_breaker = circuit_breaker or SessionCircuitBreaker(policy)
         self._sem = threading.BoundedSemaphore(value=max_concurrency)
         self._stop_event = threading.Event()
         self._srv: socket.socket | None = None
 
     def evaluate_request(self, req: dict[str, Any]) -> dict[str, Any]:
-        """Run Stage 0 -> Stage 1 -> Stage 2 on a validated request and log decision."""
+        """Run Stage 0 -> Stage 0.5 -> Circuit Breaker -> Policy Rules -> Stage 1 -> Stage 2."""
         start = time.monotonic()
         mode = str(self.policy.get("mode", "enforce"))
         dry_run = bool(req.get("dry_run", False))
+        user = str(req.get("user", ""))
+        tty = str(req.get("tty", ""))
         sys1_info: dict[str, Any] | None = None
 
-        # Stage 0: Deterministic self-protection & security hard-blocks
-        decision = check_self_protection(req, self.policy)
+        # Stage 0: Immutable deterministic self-protection & security hard-blocks
+        decision = check_self_protection(req, self.policy, include_ast=False)
 
-        # Stage 1: Calibrated ModernBERT fast router
+        # Stage 0.5: Immutable deterministic Bash AST decomposer, write-sink & dataflow guard
+        if decision is None:
+            decision = check_ast_guard(req, self.policy)
+
+        # Session Circuit Breaker: blocks auto-approval when tripped (strictly before policy_rules & ML)
+        if decision is None:
+            decision = self.circuit_breaker.check(user, tty, dry_run=dry_run)
+
+        # Declarative operator policy rules (strictly subordinate to Stage 0, Stage 0.5, and Circuit Breaker)
+        if decision is None:
+            decision = evaluate_policy_rules(req, self.policy)
+
+        # Stage 1: Calibrated ModernBERT fast router (CRC / legacy thresholds)
         if decision is None:
             decision, sys1_info = self.router.evaluate(req)
 
@@ -163,6 +184,15 @@ class SudoGuardDaemon:
                     "source": "error-fail-closed",
                     "stage": "error",
                 }
+
+        # Update live circuit breaker state (never mutated by dry-run requests)
+        breaker_tripped = self.circuit_breaker.record_decision(
+            user,
+            tty,
+            decision["verdict"],
+            dry_run=dry_run,
+            stage=str(decision.get("stage", "")),
+        )
 
         latency_ms = int((time.monotonic() - start) * 1000)
 
@@ -188,6 +218,12 @@ class SudoGuardDaemon:
         }
         if sys1_info is not None:
             result["sys1"] = sys1_info
+        if breaker_tripped:
+            result["circuit_breaker_tripped"] = True
+        if "cooldown_remaining_seconds" in decision:
+            result["cooldown_remaining_seconds"] = decision["cooldown_remaining_seconds"]
+        if "rule_name" in decision:
+            result["policy_rule"] = decision["rule_name"]
 
         try:
             self.audit_log.append({
@@ -316,20 +352,37 @@ class SudoGuardDaemon:
                 })
                 return
 
-            # 4. Health ping control message
+            # 4. Control messages (ping / circuit breaker manual reset — peer UID already verified)
             if isinstance(raw_obj, dict) and raw_obj.get("action") == "ping":
                 _send_json_line(conn, {
                     "ok": True,
                     "schema_version": SCHEMA_VERSION,
                     "mode": self.policy.get("mode", "enforce"),
                     "sys1_ready": self.router.ready,
+                    "sys1_model_file": self.router.model_file,
+                    "sys1_calibration_method": self.router.calibration_method,
+                    "sys1_conformal_alpha": self.router.conformal_alpha,
                     "sys1_thresholds": {
                         "t_allow": self.router.t_allow,
                         "t_deny": self.router.t_deny,
                     },
+                    "circuit_breaker": self.circuit_breaker.status(),
                     "model": self.policy.get("model_alias"),
                     "ready": self.supervisor.ready,
                     "verified_artifacts": len(self.verified_artifacts),
+                })
+                return
+
+            if isinstance(raw_obj, dict) and raw_obj.get("action") == "reset_circuit_breaker":
+                raw_user = raw_obj.get("user")
+                raw_tty = raw_obj.get("tty")
+                user_filter = str(raw_user) if isinstance(raw_user, str) and raw_user else None
+                tty_filter = str(raw_tty) if isinstance(raw_tty, str) and raw_tty else None
+                cleared = self.circuit_breaker.reset(user=user_filter, tty=tty_filter)
+                _send_json_line(conn, {
+                    "ok": True,
+                    "cleared_sessions": cleared,
+                    "circuit_breaker": self.circuit_breaker.status(),
                 })
                 return
 

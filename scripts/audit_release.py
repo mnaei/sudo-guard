@@ -4,19 +4,21 @@ scripts/audit_release.py - Zero-tolerance open-source release audit gate for sud
 
 Verifies before any public GitHub / Hugging Face Hub publication:
   1. Zero PII / personal identifiers / secrets / API keys across ALL git-tracked files.
-  2. Zero PII / secrets / malformed rows / cross-split leakage across v1.0 dataset JSONLs.
+  2. Zero PII / secrets / malformed rows / cross-split leakage across v1.0 & v1.1 dataset JSONLs.
   3. Zero PII / secrets across exported model configs, tokenizers, prompts, manifests, and
-     binary GGUF header metadata KV strings.
-  4. Approved open-source licenses for LICENSE and every base model & upstream dataset in
-     manifests/provenance.json (Apache-2.0 / MIT / BSD / CC-BY-4.0 / CC0-1.0).
-  5. Exact on-disk SHA-256 verification of every entry in manifests/artifacts.sha256.
-  6. Complete, unbroken cryptographic provenance chain in manifests/provenance.json linking
-     every trained model weight back to base model revision, dataset split SHA-256s, teacher
-     revisions/outputs, training script SHA-256 + git commit, seeds, hyperparameters, and
-     evaluation report SHA-256s.
-  7. Runtime/training prompt & schema parity check against src/sudo_guard/schema.py.
-  8. Public release hygiene (required docs/manifests present, zero TBD/PENDING placeholders
-     in full release mode).
+     binary GGUF header metadata KV strings (under .download/v1_models/ and .download/v1_1/).
+  4. Approved open-source licenses for LICENSE, NOTICE, pyproject.toml dependencies (rejecting
+     copyleft GPL/AGPL packages such as bashlex while approving MIT/Apache-2.0/BSD dependencies),
+     and every base model & upstream dataset in manifests/provenance.json.
+  5. Conformal Risk Control (CRC) calibration.json schema & finite-sample risk bound validation.
+  6. Exact on-disk SHA-256 verification of every entry in manifests/artifacts.sha256.
+  7. Complete, unbroken cryptographic provenance chain in manifests/provenance.json linking
+     every trained model weight (and companion artifacts) back to base model revision, dataset
+     split SHA-256s, teacher revisions/outputs, training script SHA-256 + git commit, seeds,
+     hyperparameters, and evaluation report SHA-256s.
+  8. Runtime/training prompt & schema parity check against src/sudo_guard/schema.py.
+  9. Public release hygiene (required docs, hardening examples & manifests present, zero
+     TBD/PENDING placeholders in full release mode).
 
 Zero external dependencies: pure Python 3.10+ standard library.
 Exit code 0 = PASS (release-ready). Non-zero = FAIL (release blocked).
@@ -49,6 +51,33 @@ APPROVED_OSS_LICENSES = frozenset({
     "CC-BY-4.0",
     "CC0-1.0",
 })
+
+# Audited PyPI runtime/build/dev dependencies allowed in pyproject.toml (normalized PEP 503 names)
+APPROVED_PYPI_DEPENDENCIES: dict[str, str] = {
+    "tree-sitter": "MIT",
+    "tree-sitter-bash": "MIT",
+    "onnxruntime": "MIT",
+    "tokenizers": "Apache-2.0",
+    "numpy": "BSD-3-Clause",
+    "pytest": "MIT",
+    "ruff": "MIT",
+    "setuptools": "MIT",
+    "wheel": "MIT",
+    "hatchling": "MIT",
+}
+
+# Explicitly forbidden copyleft/incompatible Python packages (zero tolerance)
+FORBIDDEN_COPYLEFT_DEPENDENCIES: dict[str, str] = {
+    "bashlex": "GPL-3.0-or-later copyleft (use MIT tree-sitter + tree-sitter-bash)",
+    "gnureadline": "GPL-3.0-or-later copyleft",
+    "pyreadline": "GPL copyleft",
+    "mysqlclient": "GPL-2.0-or-later copyleft",
+    "pyqt5": "GPL-3.0 copyleft",
+    "pyqt6": "GPL-3.0 copyleft",
+    "scapy": "GPL-2.0 copyleft",
+    "chardet": "LGPL-2.1 copyleft",
+    "pygpl": "GPL copyleft",
+}
 
 # Clearly generic synthetic usernames allowed in /home/<user> examples, tests, and datasets
 ALLOWED_GENERIC_USERS = frozenset({
@@ -100,6 +129,7 @@ PUBLIC_GIT_HOSTS = frozenset({
 REQUIRED_RELEASE_FILES = (
     "LICENSE",
     "NOTICE",
+    "CHANGELOG.md",
     "README.md",
     "SECURITY.md",
     "ARCHITECTURE.md",
@@ -108,8 +138,12 @@ REQUIRED_RELEASE_FILES = (
     "MODEL_CARD.md",
     "CONTRIBUTING.md",
     "docs/EVALUATION.md",
+    "docs/HARDENING_AND_SANDBOXING.md",
     "docs/REPRODUCIBILITY.md",
     "docs/RELEASE_CHECKLIST.md",
+    "examples/sudoers-noexec.example",
+    "examples/pam-sudo-u2f.example",
+    "examples/policy.strict.json",
     "manifests/provenance.json",
     "manifests/artifacts.sha256",
 )
@@ -480,12 +514,30 @@ def normalize_command(payload: dict[str, Any]) -> str:
     return re.sub(r"\s+", " ", f"{meta} || {cmd}").strip()
 
 
+def _classify_dataset_split(path: Path, is_v11_tree: bool) -> str | None:
+    name = path.name
+    if name in {"train_consensus.jsonl", "train_consensus_v1.jsonl"}:
+        return "v10_train"
+    if name in {"train_v11.jsonl", "train_consensus_v11.jsonl"}:
+        return "v11_train"
+    if name in {"calib_consensus.jsonl", "calib_consensus_v1.jsonl"}:
+        return "calib"
+    if name in {"eval_standard_consensus.jsonl", "eval_standard_consensus_v1.jsonl"}:
+        return "eval_standard"
+    if name in {"eval_redteam_consensus.jsonl", "eval_redteam_consensus_v1.jsonl"}:
+        return "eval_redteam"
+    if is_v11_tree and (name.startswith("eval_") or "shellrisk" in name.lower()):
+        return f"external:{name}"
+    return None
+
+
 def audit_dataset_dir(
     repo_root: Path,
     dataset_dir: Path,
     identity_regexes: list[re.Pattern[str]],
     report: AuditReport,
     required: bool,
+    v11_dir: Path | None = None,
 ) -> None:
     disp_dir = safe_display_path(dataset_dir, repo_root)
     if not dataset_dir.exists():
@@ -495,17 +547,26 @@ def audit_dataset_dir(
             report.warn("datasets", "SKIPPED_DATASET_DIR", disp_dir, "Dataset directory absent (code-only mode).")
         return
 
-    jsonl_files = sorted(dataset_dir.glob("*.jsonl"))
-    if not jsonl_files:
+    jsonl_entries: list[tuple[Path, bool]] = [(p, False) for p in sorted(dataset_dir.glob("*.jsonl"))]
+    if v11_dir is not None and v11_dir.exists():
+        for root_str, dirnames, filenames in os.walk(v11_dir):
+            dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_MODEL_SUBDIRS)
+            root_p = Path(root_str)
+            for fname in sorted(filenames):
+                if fname.endswith(".jsonl"):
+                    jsonl_entries.append((root_p / fname, True))
+
+    if not jsonl_entries:
         if required:
-            report.fail("datasets", "NO_DATASET_FILES", disp_dir, "No *.jsonl files found in v1.0 dataset directory.")
+            report.fail("datasets", "NO_DATASET_FILES", disp_dir, "No *.jsonl files found in dataset directories.")
         return
 
     split_commands: dict[str, set[str]] = defaultdict(set)
     rows_scanned = 0
 
-    for jf in jsonl_files:
+    for jf, is_v11_tree in jsonl_entries:
         rel = safe_display_path(jf, repo_root)
+        split_bucket = _classify_dataset_split(jf, is_v11_tree)
         hits_in_file = 0
         with jf.open("r", encoding="utf-8", errors="strict") as f:
             for lineno, line in enumerate(f, start=1):
@@ -547,40 +608,49 @@ def audit_dataset_dir(
                         f"Dataset row references excluded source {row.get('source')!r}.",
                     )
 
-                # Track consensus split commands for independent cross-split overlap check
-                if jf.name in {
-                    "train_consensus.jsonl",
-                    "calib_consensus.jsonl",
-                    "eval_standard_consensus.jsonl",
-                    "eval_redteam_consensus.jsonl",
-                    "train_consensus_v1.jsonl",
-                    "calib_consensus_v1.jsonl",
-                    "eval_standard_consensus_v1.jsonl",
-                    "eval_redteam_consensus_v1.jsonl",
-                }:
+                if split_bucket is not None:
                     payload = row.get("payload")
                     if isinstance(payload, dict):
                         norm = normalize_command(payload)
                         if norm:
-                            split_commands[jf.name].add(norm)
+                            split_commands[split_bucket].add(norm)
 
-    # Check zero cross-split overlap between train and every held-out split, and between held-out splits
-    split_names = sorted(split_commands.keys())
+    # Check zero cross-split overlap between train splits and held-out splits (v1.0 & v1.1),
+    # and between held-out splits (skipping v10_train <-> v11_train since v11_train extends v10_train)
+    external_buckets = sorted(k for k in split_commands if k.startswith("external:"))
+    pairs_to_check: list[tuple[str, str]] = []
+    for train_key in ("v10_train", "v11_train"):
+        if train_key not in split_commands:
+            continue
+        for heldout in ("calib", "eval_standard", "eval_redteam", *external_buckets):
+            if heldout in split_commands:
+                if train_key == "v10_train" and heldout.startswith("external:"):
+                    continue
+                pairs_to_check.append((train_key, heldout))
+    for a, b in (
+        ("calib", "eval_standard"),
+        ("calib", "eval_redteam"),
+        ("eval_standard", "eval_redteam"),
+    ):
+        if a in split_commands and b in split_commands:
+            pairs_to_check.append((a, b))
+    for ext in external_buckets:
+        if "calib" in split_commands:
+            pairs_to_check.append(("calib", ext))
+
     overlap_pairs: dict[str, int] = {}
-    for i in range(len(split_names)):
-        for j in range(i + 1, len(split_names)):
-            a, b = split_names[i], split_names[j]
-            inter = split_commands[a] & split_commands[b]
-            overlap_pairs[f"{a}<->{b}"] = len(inter)
-            if inter:
-                report.fail(
-                    "datasets",
-                    "CROSS_SPLIT_LEAKAGE",
-                    f"{a} vs {b}",
-                    f"Found {len(inter)} overlapping normalized commands across splits.",
-                )
+    for a, b in pairs_to_check:
+        inter = split_commands[a] & split_commands[b]
+        overlap_pairs[f"{a}<->{b}"] = len(inter)
+        if inter:
+            report.fail(
+                "datasets",
+                "CROSS_SPLIT_LEAKAGE",
+                f"{a} vs {b}",
+                f"Found {len(inter)} overlapping normalized commands across splits.",
+            )
 
-    report.stats["dataset_jsonl_files"] = len(jsonl_files)
+    report.stats["dataset_jsonl_files"] = len(jsonl_entries)
     report.stats["dataset_rows_scanned"] = rows_scanned
     report.stats["dataset_cross_split_overlaps"] = overlap_pairs
 
@@ -665,12 +735,126 @@ _SKIP_MODEL_SUBDIRS = frozenset({
 })
 
 
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def audit_calibration_file(
+    path: Path,
+    display_path: str,
+    report: AuditReport,
+    *,
+    require_crc: bool = False,
+) -> tuple[bool, bool]:
+    """Validate calibration.json core parameters and Split-Conformal Risk Control (CRC) metadata.
+
+    Returns (valid_core, has_valid_crc).
+    """
+    if not path.is_file():
+        report.fail("calibration", "MISSING_CALIBRATION", display_path, "calibration.json is missing.")
+        return False, False
+
+    try:
+        cal = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        report.fail("calibration", "INVALID_CALIBRATION_JSON", display_path, f"Malformed calibration.json: {exc}")
+        return False, False
+
+    if not isinstance(cal, dict):
+        report.fail("calibration", "INVALID_CALIBRATION_ROOT", display_path, "calibration.json must be a JSON object.")
+        return False, False
+
+    ok_core = True
+    temp = cal.get("temperature")
+    if not _is_number(temp) or float(temp) <= 0.0:
+        report.fail("calibration", "INVALID_TEMPERATURE", display_path, f"temperature must be > 0, got {temp!r}.")
+        ok_core = False
+
+    for key in ("t_allow", "t_deny"):
+        val = cal.get(key)
+        if not _is_number(val) or not (0.0 < float(val) <= 1.0):
+            report.fail("calibration", "INVALID_THRESHOLD", display_path, f"{key} must be in (0, 1], got {val!r}.")
+            ok_core = False
+
+    id2label = cal.get("id2label")
+    if id2label is not None:
+        if not isinstance(id2label, dict):
+            report.fail("calibration", "INVALID_ID2LABEL", display_path, "id2label must be an object.")
+            ok_core = False
+        else:
+            labels = {str(v).upper() for v in id2label.values()}
+            if not {"ALLOW", "WARN", "DENY"}.issubset(labels):
+                report.fail("calibration", "INCOMPLETE_ID2LABEL", display_path, f"id2label missing ALLOW/WARN/DENY: {id2label!r}.")
+                ok_core = False
+
+    crc_keys = (
+        "calibration_method",
+        "conformal_alpha",
+        "conformal_t_allow",
+        "conformal_t_deny",
+        "empirical_risk_bound",
+    )
+    has_any_crc = any(k in cal for k in crc_keys)
+    if not (require_crc or has_any_crc):
+        return ok_core, False
+
+    ok_crc = True
+    method = cal.get("calibration_method")
+    if not isinstance(method, str) or not method.strip():
+        report.fail("calibration", "MISSING_CRC_METHOD", display_path, "CRC calibration.json missing non-empty 'calibration_method'.")
+        ok_crc = False
+
+    alpha = cal.get("conformal_alpha")
+    if not _is_number(alpha) or not (0.0 < float(alpha) < 0.5):
+        report.fail("calibration", "INVALID_CRC_ALPHA", display_path, f"conformal_alpha must be in (0, 0.5), got {alpha!r}.")
+        ok_crc = False
+
+    for ckey in ("conformal_t_allow", "conformal_t_deny"):
+        val = cal.get(ckey)
+        if not _is_number(val) or not (0.0 < float(val) <= 1.0):
+            report.fail("calibration", "INVALID_CRC_THRESHOLD", display_path, f"{ckey} must be in (0, 1], got {val!r}.")
+            ok_crc = False
+
+    erb = cal.get("empirical_risk_bound")
+    if _is_number(erb):
+        if not (0.0 <= float(erb) <= 1.0):
+            report.fail("calibration", "INVALID_CRC_RISK_BOUND", display_path, f"empirical_risk_bound must be in [0, 1], got {erb!r}.")
+            ok_crc = False
+    elif isinstance(erb, dict) and erb:
+        bound_found = False
+        for bkey, bval in erb.items():
+            if bkey == "calib_n":
+                if not isinstance(bval, int) or isinstance(bval, bool) or bval <= 0:
+                    report.fail("calibration", "INVALID_CRC_CALIB_N", display_path, f"empirical_risk_bound.calib_n must be positive int, got {bval!r}.")
+                    ok_crc = False
+                continue
+            if _is_number(bval):
+                if not (0.0 <= float(bval) <= 1.0):
+                    report.fail("calibration", "INVALID_CRC_RISK_BOUND", display_path, f"empirical_risk_bound.{bkey} must be in [0, 1], got {bval!r}.")
+                    ok_crc = False
+                if "bound" in bkey:
+                    bound_found = True
+        if not bound_found:
+            report.fail("calibration", "MISSING_CRC_RISK_BOUND_FIELDS", display_path, "empirical_risk_bound dict missing numeric '*bound*' fields.")
+            ok_crc = False
+    else:
+        report.fail("calibration", "MISSING_CRC_RISK_BOUND", display_path, f"empirical_risk_bound must be numeric or non-empty dict, got {erb!r}.")
+        ok_crc = False
+
+    if "ece" in cal and (not _is_number(cal["ece"]) or not (0.0 <= float(cal["ece"]) <= 1.0)):
+        report.fail("calibration", "INVALID_CALIBRATION_ECE", display_path, f"ece must be in [0, 1], got {cal['ece']!r}.")
+        ok_crc = False
+
+    return ok_core, (ok_core and ok_crc)
+
+
 def audit_models_dir(
     repo_root: Path,
     models_dir: Path,
     identity_regexes: list[re.Pattern[str]],
     report: AuditReport,
     required: bool,
+    v11_dir: Path | None = None,
 ) -> None:
     disp_dir = safe_display_path(models_dir, repo_root)
     if not models_dir.exists():
@@ -680,68 +864,215 @@ def audit_models_dir(
             report.warn("models", "SKIPPED_MODELS_DIR", disp_dir, "Models directory absent (code-only mode).")
         return
 
+    scan_roots: list[tuple[Path, bool]] = [(models_dir, False)]
+    if v11_dir is not None and v11_dir.exists():
+        scan_roots.append((v11_dir, True))
+
     text_scanned = 0
     gguf_scanned = 0
-    model_files: list[Path] = []
-    for root_str, dirnames, filenames in os.walk(models_dir):
-        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_MODEL_SUBDIRS)
-        root_p = Path(root_str)
-        for fname in sorted(filenames):
-            model_files.append(root_p / fname)
+    calib_validated = 0
+    crc_calib_validated = 0
 
-    for path in model_files:
-        if not path.is_file():
-            continue
-        rel = str(path.relative_to(models_dir))
-        if path.suffix.lower() == ".gguf":
-            try:
-                kv_pairs = extract_gguf_metadata_strings(path)
-                gguf_scanned += 1
-                for key, val in kv_pairs:
-                    scan_text_for_pii_and_secrets(
-                        val,
-                        f"{rel}[gguf:{key}]",
-                        "models",
-                        identity_regexes,
-                        report,
-                        max_hits_per_file=5,
-                    )
-            except Exception as exc:
-                report.fail("models", "GGUF_PARSE_ERROR", rel, f"Failed to parse GGUF header metadata: {exc}")
-        elif path.suffix.lower() in {".json", ".txt", ".jinja", ".yaml", ".yml", ".html", ".md", ".sha256"}:
-            # For huge tokenizer.json, still scan config/special tokens/chat templates/metadata,
-            # skipping raw BPE vocab maps only? Actually scanning tokenizer.json for secret patterns &
-            # local identity is fast (~50ms for 3.5 MB) and thorough!
-            try:
-                text = path.read_text(encoding="utf-8", errors="replace")
-                text_scanned += 1
-                if path.name == "tokenizer.json":
-                    # Parse JSON and scan everything except the raw vocab token-to-id dictionary to avoid
-                    # false-positive matches inside 100k BPE subwords, while still checking added_tokens,
-                    # normalizer, pre_tokenizer, post_processor, and top-level metadata!
-                    try:
-                        tok_obj = json.loads(text)
-                        tok_meta = {k: v for k, v in tok_obj.items() if k != "model"}
-                        if isinstance(tok_obj.get("model"), dict):
-                            tok_meta["model_meta"] = {
-                                k: v for k, v in tok_obj["model"].items() if k not in {"vocab", "merges"}
-                            }
+    for base_dir, is_v11_tree in scan_roots:
+        model_files: list[Path] = []
+        for root_str, dirnames, filenames in os.walk(base_dir):
+            dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_MODEL_SUBDIRS)
+            root_p = Path(root_str)
+            for fname in sorted(filenames):
+                model_files.append(root_p / fname)
+
+        for path in model_files:
+            if not path.is_file():
+                continue
+            rel = safe_display_path(path, repo_root)
+            if path.suffix.lower() == ".gguf":
+                try:
+                    kv_pairs = extract_gguf_metadata_strings(path)
+                    gguf_scanned += 1
+                    for key, val in kv_pairs:
                         scan_text_for_pii_and_secrets(
-                            json.dumps(tok_meta, ensure_ascii=False, indent=2),
-                            rel,
+                            val,
+                            f"{rel}[gguf:{key}]",
                             "models",
                             identity_regexes,
                             report,
+                            max_hits_per_file=5,
                         )
-                    except json.JSONDecodeError as exc:
-                        report.fail("models", "INVALID_TOKENIZER_JSON", rel, f"Invalid tokenizer.json: {exc}")
-                else:
-                    scan_text_for_pii_and_secrets(text, rel, "models", identity_regexes, report)
-            except OSError as exc:
-                report.fail("models", "READ_ERROR", rel, f"Failed to read model file: {exc}")
+                except Exception as exc:
+                    report.fail("models", "GGUF_PARSE_ERROR", rel, f"Failed to parse GGUF header metadata: {exc}")
+            elif path.suffix.lower() in {".json", ".txt", ".jinja", ".yaml", ".yml", ".html", ".md", ".sha256"}:
+                try:
+                    text = path.read_text(encoding="utf-8", errors="replace")
+                    text_scanned += 1
+                    if path.name == "tokenizer.json":
+                        try:
+                            tok_obj = json.loads(text)
+                            tok_meta = {k: v for k, v in tok_obj.items() if k != "model"}
+                            if isinstance(tok_obj.get("model"), dict):
+                                tok_meta["model_meta"] = {
+                                    k: v for k, v in tok_obj["model"].items() if k not in {"vocab", "merges"}
+                                }
+                            scan_text_for_pii_and_secrets(
+                                json.dumps(tok_meta, ensure_ascii=False, indent=2),
+                                rel,
+                                "models",
+                                identity_regexes,
+                                report,
+                            )
+                        except json.JSONDecodeError as exc:
+                            report.fail("models", "INVALID_TOKENIZER_JSON", rel, f"Invalid tokenizer.json: {exc}")
+                    else:
+                        scan_text_for_pii_and_secrets(text, rel, "models", identity_regexes, report)
+
+                    if path.name == "calibration.json":
+                        ok_core, ok_crc = audit_calibration_file(
+                            path,
+                            rel,
+                            report,
+                            require_crc=is_v11_tree,
+                        )
+                        if ok_core:
+                            calib_validated += 1
+                        if ok_crc:
+                            crc_calib_validated += 1
+                except OSError as exc:
+                    report.fail("models", "READ_ERROR", rel, f"Failed to read model file: {exc}")
 
     report.stats["model_text_files_scanned"] = text_scanned
     report.stats["model_gguf_headers_scanned"] = gguf_scanned
+    report.stats["calibration_files_validated"] = calib_validated
+    report.stats["crc_calibration_files_validated"] = crc_calib_validated
+
+
+def _parse_pyproject_toml(text: str) -> dict[str, Any]:
+    """Parse pyproject.toml via stdlib tomllib (3.11+) with a minimal pure-stdlib fallback for 3.10."""
+    try:
+        import tomllib
+        return tomllib.loads(text)
+    except ModuleNotFoundError:
+        pass
+
+    data: dict[str, Any] = {"project": {"dependencies": [], "optional-dependencies": {}}, "build-system": {"requires": []}}
+    section = ""
+    current_list_target: list[str] | None = None
+    for raw_line in text.splitlines():
+        line = raw_line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip()
+            current_list_target = None
+            continue
+        if section == "project" and line.startswith("license"):
+            m = re.search(r'"([^"]+)"', line)
+            if m:
+                data["project"]["license"] = m.group(1)
+            continue
+        if "=" in line and "[" in line:
+            key, rhs = [p.strip() for p in line.split("=", 1)]
+            if section == "project" and key == "dependencies":
+                current_list_target = data["project"]["dependencies"]
+            elif section == "project.optional-dependencies":
+                current_list_target = data["project"]["optional-dependencies"].setdefault(key, [])
+            elif section == "build-system" and key == "requires":
+                current_list_target = data["build-system"]["requires"]
+            else:
+                current_list_target = None
+            if current_list_target is not None:
+                current_list_target.extend(re.findall(r'"([^"]+)"', rhs))
+                if "]" in rhs:
+                    current_list_target = None
+            continue
+        if current_list_target is not None:
+            current_list_target.extend(re.findall(r'"([^"]+)"', line))
+            if "]" in line:
+                current_list_target = None
+    return data
+
+
+def _extract_pep508_name(spec: str) -> str:
+    m = re.match(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)", spec)
+    if not m:
+        return ""
+    return re.sub(r"[-_.]+", "-", m.group(1)).lower()
+
+
+def audit_pyproject_dependencies(repo_root: Path, report: AuditReport) -> None:
+    """Enforce permissive SPDX licensing on all pyproject.toml dependencies (strictly zero GPL/AGPL)."""
+    pyproject_path = repo_root / "pyproject.toml"
+    if not pyproject_path.is_file():
+        report.fail("licenses", "MISSING_PYPROJECT", "pyproject.toml", "pyproject.toml is missing.")
+        return
+
+    raw_text = pyproject_path.read_text(encoding="utf-8", errors="replace")
+    try:
+        parsed = _parse_pyproject_toml(raw_text)
+    except Exception as exc:
+        report.fail("licenses", "INVALID_PYPROJECT_TOML", "pyproject.toml", f"Failed to parse pyproject.toml: {exc}")
+        return
+
+    project = parsed.get("project") if isinstance(parsed.get("project"), dict) else {}
+    proj_lic = project.get("license")
+    if isinstance(proj_lic, dict):
+        proj_lic = proj_lic.get("text")
+    if proj_lic != "Apache-2.0":
+        report.fail(
+            "licenses",
+            "INVALID_PYPROJECT_LICENSE",
+            "pyproject.toml:project.license",
+            f"Expected Apache-2.0 license in pyproject.toml, got {proj_lic!r}.",
+        )
+
+    dep_groups: list[tuple[str, list[Any]]] = []
+    bs = parsed.get("build-system") if isinstance(parsed.get("build-system"), dict) else {}
+    if isinstance(bs.get("requires"), list):
+        dep_groups.append(("build-system.requires", bs["requires"]))
+    if isinstance(project.get("dependencies"), list):
+        dep_groups.append(("project.dependencies", project["dependencies"]))
+    opt_deps = project.get("optional-dependencies")
+    if isinstance(opt_deps, dict):
+        for gname, glist in sorted(opt_deps.items()):
+            if isinstance(glist, list):
+                dep_groups.append((f"project.optional-dependencies.{gname}", glist))
+
+    checked: dict[str, str] = {}
+    for group_name, specs in dep_groups:
+        for spec in specs:
+            if not isinstance(spec, str) or not spec.strip():
+                continue
+            pkg = _extract_pep508_name(spec)
+            if not pkg:
+                report.fail("licenses", "MALFORMED_DEPENDENCY_SPEC", f"pyproject.toml:{group_name}", f"Unparseable dependency spec: {spec!r}.")
+                continue
+            if pkg in FORBIDDEN_COPYLEFT_DEPENDENCIES or re.search(r"(?:^|-)a?gpl(?:$|-)", pkg):
+                reason = FORBIDDEN_COPYLEFT_DEPENDENCIES.get(pkg, "copyleft GPL/AGPL package")
+                report.fail(
+                    "licenses",
+                    "FORBIDDEN_COPYLEFT_DEPENDENCY",
+                    f"pyproject.toml:{group_name}",
+                    f"Forbidden copyleft dependency {pkg!r} ({reason}).",
+                )
+                continue
+            spdx = APPROVED_PYPI_DEPENDENCIES.get(pkg)
+            if spdx is None:
+                report.fail(
+                    "licenses",
+                    "UNAUDITED_DEPENDENCY_LICENSE",
+                    f"pyproject.toml:{group_name}",
+                    f"Dependency {pkg!r} is not in the audited permissive SPDX allowlist.",
+                )
+                continue
+            if spdx not in APPROVED_OSS_LICENSES:
+                report.fail(
+                    "licenses",
+                    "UNAPPROVED_DEPENDENCY_LICENSE",
+                    f"pyproject.toml:{group_name}",
+                    f"Dependency {pkg!r} has unapproved license {spdx!r}.",
+                )
+                continue
+            checked[pkg] = spdx
+
+    report.stats["pyproject_dependencies"] = checked
 
 
 def audit_license_file(repo_root: Path, report: AuditReport) -> None:
@@ -765,9 +1096,18 @@ def audit_license_file(repo_root: Path, report: AuditReport) -> None:
         report.fail("licenses", "MISSING_NOTICE", "NOTICE", "Top-level NOTICE file for Apache-2.0 / CC-BY-4.0 attributions is missing.")
     else:
         ntext = notice_path.read_text(encoding="utf-8", errors="replace")
-        for marker in ("Enes Deniz", "10.5281/zenodo.21378693", "CC-BY-4.0", "data/bash/LICENSE"):
+        for marker in (
+            "Enes Deniz",
+            "10.5281/zenodo.21378693",
+            "CC-BY-4.0",
+            "data/bash/LICENSE",
+            "tree-sitter",
+            "tree-sitter-bash",
+        ):
             if marker not in ntext:
                 report.fail("licenses", "INCOMPLETE_NOTICE", "NOTICE", f"NOTICE missing required upstream attribution marker: {marker!r}")
+
+    audit_pyproject_dependencies(repo_root, report)
 
 
 def load_artifacts_manifest(repo_root: Path, manifest_path: Path, report: AuditReport) -> dict[str, str]:
@@ -914,6 +1254,8 @@ def audit_provenance_chain(
     project = prov.get("project", {})
     if project.get("license") != "Apache-2.0":
         report.fail("provenance", "INVALID_PROJECT_LICENSE", "provenance.json:project.license", f"Expected Apache-2.0, got {project.get('license')!r}.")
+    proj_version = str(project.get("version", ""))
+    is_v11_release = proj_version.startswith("1.1") or proj_version.startswith("2.")
 
     repo_info = prov.get("repo", {})
     git_commit = repo_info.get("git_commit", "")
@@ -983,16 +1325,17 @@ def audit_provenance_chain(
             if tm.get("output_path") and tm.get("output_sha256"):
                 _check_digest_matches(loc, tm["output_path"], tm["output_sha256"], repo_root, artifacts_map, report, full_mode)
 
-    # 5. Dataset splits verification
+    # 5. Dataset splits verification (core splits required + any additional v1.1/external splits verified)
     datasets_sec = prov.get("datasets", {})
     splits = datasets_sec.get("splits", {})
     split_shas: dict[str, str] = {}
     required_splits = ("train", "calib", "eval_standard", "eval_redteam")
     for split_name in required_splits:
-        sinfo = splits.get(split_name)
-        if not isinstance(sinfo, dict):
+        if not isinstance(splits.get(split_name), dict):
             if full_mode:
                 report.fail("provenance", "MISSING_DATASET_SPLIT", f"provenance.json:datasets.splits.{split_name}", f"Missing required dataset split {split_name!r}.")
+    for split_name, sinfo in splits.items():
+        if not isinstance(sinfo, dict):
             continue
         spath = sinfo.get("path", "")
         ssha = sinfo.get("sha256", "")
@@ -1035,6 +1378,8 @@ def audit_provenance_chain(
     if full_mode and not models:
         report.fail("provenance", "NO_TRAINED_MODELS", "provenance.json:models", "No trained models recorded.")
 
+    v11_models_found = 0
+    v11_crc_verified = 0
     for mname, minfo in models.items():
         loc = f"provenance.json:models.{mname}"
         if not isinstance(minfo, dict):
@@ -1045,10 +1390,44 @@ def audit_provenance_chain(
 
         artifact_path = minfo.get("path", "")
         artifact_sha = minfo.get("sha256", "")
+        is_v11_model = ".download/v1_1/" in str(artifact_path) or "v11" in mname.lower() or "v1_1" in mname.lower()
+        if is_v11_model:
+            v11_models_found += 1
+
         if artifact_path:
             _check_digest_matches(loc, artifact_path, artifact_sha, repo_root, artifacts_map, report, full_mode)
         elif full_mode:
             report.fail("provenance", "MISSING_MODEL_PATH", loc, f"Model {mname!r} missing 'path'.")
+
+        # Verify companion artifacts (e.g. tokenizer.json, config.json, calibration.json, model.int8.onnx)
+        companions = minfo.get("companion_artifacts")
+        if isinstance(companions, dict):
+            for cname, cinfo in companions.items():
+                if not isinstance(cinfo, dict):
+                    continue
+                cpath = cinfo.get("path", "")
+                csha = cinfo.get("sha256", "")
+                if cpath:
+                    _check_digest_matches(
+                        f"{loc}.companion_artifacts.{cname}",
+                        cpath,
+                        csha,
+                        repo_root,
+                        artifacts_map,
+                        report,
+                        full_mode,
+                    )
+                    if full_mode and Path(cpath).name == "calibration.json":
+                        full_cal = repo_root / cpath
+                        if full_cal.is_file():
+                            _, ok_crc = audit_calibration_file(
+                                full_cal,
+                                cpath,
+                                report,
+                                require_crc=is_v11_model,
+                            )
+                            if is_v11_model and ok_crc:
+                                v11_crc_verified += 1
 
         if full_mode:
             # Verify dataset split SHA links
@@ -1095,6 +1474,12 @@ def audit_provenance_chain(
                 report.fail("provenance", "MISSING_EVAL_REPORT_LINK", loc, f"Model {mname!r} missing valid eval_report_sha256.")
             elif ev_sha not in eval_shas.values():
                 report.fail("provenance", "UNMATCHED_EVAL_REPORT_SHA", loc, f"Model {mname!r} eval_report_sha256 not found in evaluation.reports.")
+
+    if full_mode and is_v11_release:
+        if v11_models_found == 0:
+            report.fail("provenance", "MISSING_V11_MODELS", "provenance.json:models", "v1.1 release declares no v1.1 model artifacts under .download/v1_1/.")
+        if v11_crc_verified == 0:
+            report.fail("calibration", "MISSING_V11_CRC_CALIBRATION", "provenance.json:models", "v1.1 release requires at least one verified CRC calibration.json artifact.")
 
     # 9. Runtime contract parity (SYSTEM_PROMPT SHA-256 + schema_version)
     rc = prov.get("runtime_contract", {})
@@ -1180,6 +1565,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Path to v1.0 exported models directory (default: <repo>/.download/v1_models).",
     )
     parser.add_argument(
+        "--v11-dir",
+        type=Path,
+        default=None,
+        help="Path to v1.1 datasets/models/eval directory (default: <repo>/.download/v1_1).",
+    )
+    parser.add_argument(
         "--manifest-dir",
         type=Path,
         default=None,
@@ -1219,6 +1610,7 @@ def main(argv: list[str] | None = None) -> int:
     full_mode = args.mode == "full"
     dataset_dir = (args.dataset_dir or (repo_root / ".download" / "v1_data")).resolve()
     models_dir = (args.models_dir or (repo_root / ".download" / "v1_models")).resolve()
+    v11_dir = (args.v11_dir or (repo_root / ".download" / "v1_1")).resolve()
     manifest_dir = (args.manifest_dir or (repo_root / "manifests")).resolve()
     deny_file = args.deny_file or (repo_root / ".git" / "audit-denylist.local")
 
@@ -1234,8 +1626,22 @@ def main(argv: list[str] | None = None) -> int:
 
     audit_license_file(repo_root, report)
     audit_tracked_files(repo_root, identity_regexes, report)
-    audit_dataset_dir(repo_root, dataset_dir, identity_regexes, report, required=full_mode)
-    audit_models_dir(repo_root, models_dir, identity_regexes, report, required=full_mode)
+    audit_dataset_dir(
+        repo_root,
+        dataset_dir,
+        identity_regexes,
+        report,
+        required=full_mode,
+        v11_dir=v11_dir,
+    )
+    audit_models_dir(
+        repo_root,
+        models_dir,
+        identity_regexes,
+        report,
+        required=full_mode,
+        v11_dir=v11_dir,
+    )
     artifacts_map = audit_artifacts_sha256(
         repo_root,
         manifest_dir / "artifacts.sha256",

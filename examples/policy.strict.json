@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "mode": "enforce",
+  "sys1_enabled": true,
+  "sys1_model_dir": "/opt/sudo-guard/models/modernbert",
+  "sys1_model_file": "model.onnx",
+  "sys1_threads": 8,
+  "sys1_t_allow": null,
+  "sys1_t_deny": null,
+  "llm_host": "127.0.0.1",
+  "llm_port": 18731,
+  "model_path": "/opt/sudo-guard/models/qwen08b-sudo-guard-v1.1-q8_0.gguf",
+  "model_alias": "qwen08b-sudo-guard-v1.1-q8_0",
+  "llm_threads": 16,
+  "llm_ctx_size": 4096,
+  "timeout_seconds": 25,
+  "max_script_bytes": 8192,
+  "require_artifact_verification": true,
+  "artifact_manifest_path": "/opt/sudo-guard/models/artifacts.sha256",
+  "audit_log_path": "/var/log/sudo-guard/decisions.jsonl",
+  "notify_desktop": true,
+  "deny_untrusted_script_owner": true,
+  "circuit_breaker_enabled": true,
+  "circuit_breaker_consecutive_denies": 2,
+  "circuit_breaker_window_denies": 6,
+  "circuit_breaker_window_seconds": 600,
+  "circuit_breaker_cooldown_seconds": 600,
+  "allow_users": [
+    "ops"
+  ],
+  "allow_groups": [],
+  "protected_paths": [
+    "/opt/sudo-guard",
+    "/etc/pam.d",
+    "/etc/pam.conf",
+    "/etc/sudoers",
+    "/etc/sudoers.d",
+    "/etc/sudo.conf",
+    "/etc/ld.so.preload",
+    "/etc/systemd/system/sudo-guard.service",
+    "/etc/systemd/system/sudo-guard.service.d",
+    "/usr/lib/systemd/system/sudo-guard.service",
+    "/lib/systemd/system/sudo-guard.service",
+    "/usr/local/bin/sudo-guard-ctl",
+    "/var/log/sudo-guard",
+    "/run/sudo-guard",
+    "/etc/Yubico",
+    "/etc/polkit-1/rules.d",
+    "/etc/doas.conf"
+  ],
+  "policy_rules": [
+    {
+      "name": "allow-apt-update",
+      "action": "allow",
+      "binary": "/usr/bin/apt-get",
+      "argv_prefix": [
+        "apt-get",
+        "update"
+      ],
+      "reason": "Routine APT package index refresh explicitly allowed by operator policy."
+    },
+    {
+      "name": "warn-systemctl-restart",
+      "action": "warn",
+      "binary": "/usr/bin/systemctl",
+      "argv_prefix": [
+        "systemctl",
+        "restart"
+      ],
+      "reason": "Service restarts require interactive human confirmation under strict policy."
+    },
+    {
+      "name": "deny-prod-docker-run",
+      "action": "deny",
+      "binary": "/usr/bin/docker",
+      "argv_prefix": [
+        "docker",
+        "run"
+      ],
+      "cwd_prefix": "/srv/prod",
+      "reason": "Direct docker run inside /srv/prod is denied under strict policy."
+    }
+  ]
+}

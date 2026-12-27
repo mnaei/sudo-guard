@@ -81,17 +81,21 @@ THIRD-PARTY ATTRIBUTIONS & UPSTREAM LICENSE NOTICES
      output rights and permitting model distillation; distilled outputs released
      under Apache-2.0).
 
-10. Runtime Inference Dependencies
+10. Runtime Inference & Parsing Dependencies
    - llama.cpp (`llama-server`, ggml-org/llama.cpp) — MIT License
    - ONNX Runtime (Microsoft) — MIT License
    - Hugging Face `tokenizers` — Apache-2.0 License
    - NumPy — BSD-3-Clause License
+   - `tree-sitter` (py-tree-sitter) — MIT License
+   - `tree-sitter-bash` (tree-sitter/tree-sitter-bash) — MIT License
 
 ================================================================================
-EXPLICITLY EXCLUDED SOURCES (ZERO ROWS / ZERO LABELS IN v1.0)
+EXPLICITLY EXCLUDED SOURCES & DEPENDENCIES (ZERO PRESENCE IN v1.0 / v1.1)
 ================================================================================
-The following sources were explicitly excluded from sudo-guard v1.0 due to
-license, Terms-of-Service, or provenance incompatibility:
+The following sources and packages were explicitly excluded from sudo-guard due
+to license, Terms-of-Service, or provenance incompatibility:
+- idank/bashlex (GPL-3.0-or-later copyleft; excluded in favor of MIT-licensed
+  tree-sitter + tree-sitter-bash for Stage 0.5 Bash AST parsing)
 - GTFOBins/GTFOBins.github.io (GPL-3.0 copyleft)
 - swisskyrepo/InternalAllTheThings / ShellRisk-Bench:payloads (no license file)
 - fdtn-ai/Foundation-Sec-1.1-8B-Instruct & Foundation-Sec-8B-Reasoning

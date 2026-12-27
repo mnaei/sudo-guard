@@ -30,8 +30,82 @@ _GENERIC_WARMUP_TEXT = (
 )
 
 
+DEFAULT_T_ALLOW = 0.94
+DEFAULT_T_DENY = 0.97
+
+
 class RouterInitError(RuntimeError):
     """Raised when System 1 router is enabled by policy but fails to initialize."""
+
+
+def resolve_calibration_config(calib: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any]:
+    """Resolve temperature, CRC / legacy thresholds, and metadata from calibration.json + policy.
+
+    Threshold precedence:
+      1. Explicit numeric override in policy (`sys1_t_allow` / `sys1_t_deny`, when non-null)
+      2. Conformal Risk Control threshold in calibration.json (`conformal_t_allow` / `conformal_t_deny`)
+      3. v1.0 calibrated threshold in calibration.json (`t_allow` / `t_deny`)
+      4. Conservative defaults (0.94 / 0.97)
+    """
+    temperature = float(calib.get("temperature", 1.0))
+    if temperature <= 0.0:
+        raise RouterInitError(f"Invalid calibration temperature: {temperature}")
+
+    def _pick_threshold(policy_key: str, conformal_key: str, legacy_key: str, default: float) -> float:
+        if policy.get(policy_key) is not None:
+            return float(policy[policy_key])
+        if calib.get(conformal_key) is not None:
+            return float(calib[conformal_key])
+        if calib.get(legacy_key) is not None:
+            return float(calib[legacy_key])
+        return default
+
+    t_allow = _pick_threshold("sys1_t_allow", "conformal_t_allow", "t_allow", DEFAULT_T_ALLOW)
+    t_deny = _pick_threshold("sys1_t_deny", "conformal_t_deny", "t_deny", DEFAULT_T_DENY)
+    if not (0.0 < t_allow <= 1.0 and 0.0 < t_deny <= 1.0):
+        raise RouterInitError(f"Invalid thresholds t_allow={t_allow}, t_deny={t_deny}")
+
+    calibration_method = str(calib.get("calibration_method") or "temperature_scaling")
+    conformal_alpha: float | None = None
+    if calib.get("conformal_alpha") is not None:
+        conformal_alpha = float(calib["conformal_alpha"])
+        if not (0.0 < conformal_alpha < 1.0):
+            raise RouterInitError(f"Invalid conformal_alpha: {conformal_alpha}")
+
+    empirical_risk_bound = calib.get("empirical_risk_bound")
+    if empirical_risk_bound is not None:
+        if isinstance(empirical_risk_bound, bool) or not isinstance(
+            empirical_risk_bound, (dict, int, float)
+        ):
+            raise RouterInitError(
+                f"Invalid empirical_risk_bound type: {type(empirical_risk_bound).__name__}"
+            )
+
+    ece: float | None = None
+    if calib.get("ece") is not None:
+        ece = float(calib["ece"])
+
+    allow_idx, warn_idx, deny_idx = 0, 1, 2
+    id2label = calib.get("id2label")
+    if isinstance(id2label, dict):
+        label2idx = {str(v).upper(): int(k) for k, v in id2label.items()}
+        if {"ALLOW", "WARN", "DENY"}.issubset(label2idx):
+            allow_idx = label2idx["ALLOW"]
+            warn_idx = label2idx["WARN"]
+            deny_idx = label2idx["DENY"]
+
+    return {
+        "temperature": temperature,
+        "t_allow": t_allow,
+        "t_deny": t_deny,
+        "calibration_method": calibration_method,
+        "conformal_alpha": conformal_alpha,
+        "empirical_risk_bound": empirical_risk_bound,
+        "ece": ece,
+        "allow_idx": allow_idx,
+        "warn_idx": warn_idx,
+        "deny_idx": deny_idx,
+    }
 
 
 def _has_unsafe_snippet_for_fast_allow(req: dict[str, Any]) -> bool:
@@ -71,8 +145,17 @@ class ModernBertRouter:
         self.tok: Any = None
         self.np: Any = None
         self.temperature = 1.0
-        self.t_allow = float(policy.get("sys1_t_allow", 0.94))
-        self.t_deny = float(policy.get("sys1_t_deny", 0.97))
+        self.t_allow = (
+            float(policy["sys1_t_allow"]) if policy.get("sys1_t_allow") is not None else DEFAULT_T_ALLOW
+        )
+        self.t_deny = (
+            float(policy["sys1_t_deny"]) if policy.get("sys1_t_deny") is not None else DEFAULT_T_DENY
+        )
+        self.model_file = str(policy.get("sys1_model_file") or "model.onnx")
+        self.calibration_method = "temperature_scaling"
+        self.conformal_alpha: float | None = None
+        self.empirical_risk_bound: dict[str, Any] | float | None = None
+        self.ece: float | None = None
         self.allow_idx = 0
         self.warn_idx = 1
         self.deny_idx = 2
@@ -92,8 +175,20 @@ class ModernBertRouter:
         if not mb_dir_str:
             raise RouterInitError("sys1_enabled is true but sys1_model_dir is not configured")
 
+        model_file = str(self.policy.get("sys1_model_file") or "model.onnx")
+        if (
+            not model_file
+            or "\x00" in model_file
+            or "/" in model_file
+            or "\\" in model_file
+            or ".." in model_file
+            or not model_file.endswith(".onnx")
+        ):
+            raise RouterInitError(f"Invalid sys1_model_file: {model_file!r}")
+        self.model_file = model_file
+
         mb_dir = Path(str(mb_dir_str))
-        onnx_path = mb_dir / "model.onnx"
+        onnx_path = mb_dir / model_file
         tok_path = mb_dir / "tokenizer.json"
         calib_path = mb_dir / "calibration.json"
 
@@ -107,24 +202,17 @@ class ModernBertRouter:
             from tokenizers import Tokenizer
 
             calib = json.loads(calib_path.read_text(encoding="utf-8"))
-            self.temperature = float(calib.get("temperature", 1.0))
-            if self.temperature <= 0.0:
-                raise RouterInitError(f"Invalid calibration temperature: {self.temperature}")
-
-            self.t_allow = float(self.policy.get("sys1_t_allow", calib.get("t_allow", 0.94)))
-            self.t_deny = float(self.policy.get("sys1_t_deny", calib.get("t_deny", 0.97)))
-            if not (0.0 < self.t_allow <= 1.0 and 0.0 < self.t_deny <= 1.0):
-                raise RouterInitError(
-                    f"Invalid thresholds t_allow={self.t_allow}, t_deny={self.t_deny}"
-                )
-
-            id2label = calib.get("id2label")
-            if isinstance(id2label, dict):
-                label2idx = {str(v).upper(): int(k) for k, v in id2label.items()}
-                if {"ALLOW", "WARN", "DENY"}.issubset(label2idx):
-                    self.allow_idx = label2idx["ALLOW"]
-                    self.warn_idx = label2idx["WARN"]
-                    self.deny_idx = label2idx["DENY"]
+            resolved_cfg = resolve_calibration_config(calib, self.policy)
+            self.temperature = resolved_cfg["temperature"]
+            self.t_allow = resolved_cfg["t_allow"]
+            self.t_deny = resolved_cfg["t_deny"]
+            self.calibration_method = resolved_cfg["calibration_method"]
+            self.conformal_alpha = resolved_cfg["conformal_alpha"]
+            self.empirical_risk_bound = resolved_cfg["empirical_risk_bound"]
+            self.ece = resolved_cfg["ece"]
+            self.allow_idx = resolved_cfg["allow_idx"]
+            self.warn_idx = resolved_cfg["warn_idx"]
+            self.deny_idx = resolved_cfg["deny_idx"]
 
             tok = Tokenizer.from_file(str(tok_path))
             tok.enable_truncation(max_length=512)
@@ -147,9 +235,11 @@ class ModernBertRouter:
             warm_ms = (time.monotonic() - t0) * 1000.0
             self.enabled = True
             self.ready = True
+            alpha_str = f", alpha={self.conformal_alpha}" if self.conformal_alpha is not None else ""
             print(
                 f"[sudo-guardd] System 1 ModernBERT ONNX ready "
-                f"(T={self.temperature:.4f}, t_allow={self.t_allow}, t_deny={self.t_deny}, warmup={warm_ms:.1f}ms)",
+                f"(file={self.model_file}, method={self.calibration_method}{alpha_str}, "
+                f"T={self.temperature:.4f}, t_allow={self.t_allow}, t_deny={self.t_deny}, warmup={warm_ms:.1f}ms)",
                 flush=True,
             )
         except RouterInitError:

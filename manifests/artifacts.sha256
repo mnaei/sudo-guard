@@ -1,10 +1,10 @@
-# sudo-guard v1.0 cryptographic SHA-256 artifact manifest
+# sudo-guard v1.1 cryptographic SHA-256 artifact manifest
 # Format compatible with: sha256sum -c manifests/artifacts.sha256
 # Verified end-to-end by: python3 scripts/audit_release.py --mode full --verbose
 
 # Core runtime contract & release audit gate
 25883f09b6297b3d50ae6adf4ef3c219b309a73aab491ddd4b4d9ba8b4c3903b  src/sudo_guard/schema.py
-9c459c70f618e7b463100bcb8cd4c1c18d4b2e3785ce05e5c7ec3fb21cadf8f7  scripts/audit_release.py
+e1f5d7685d2e1a4cd57653560aeb6a74a2e03706690b610479abc1299749f765  scripts/audit_release.py
 
 # v1.0 data construction, distillation, training & evaluation scripts
 17e5db619780cadd2823a62a448665ee888937fe195aba27b84ea456162eb573  training/v1_data/build_dataset_v1.py
@@ -20,7 +20,15 @@ f1ece286f28780a9320b0316181b931075501b6b1be371e92a8835c346eb34af  training/v1_tr
 9166b55366b91d347f6d934c2958857e34c3ca352dc2d96ca5f282e0212a797c  training/v1_train/smoke_test_v1.py
 cd9fb885b7c15ecc048ef4e6ba9229ef093243cc5eb1b6d18c2797e636808b2d  training/v1_train/reproduce.sh
 
-# Audited v1.0 datasets, teacher labels & tie-breaks
+# v1.1 data augmentation, CRC calibration, training, evaluation & manifest scripts
+3c3be705d240bb272f62b2157b4faa7fae575420044908fdaf35af5a97de4d69  training/v1_1/__init__.py
+9a1b42920a956edd8ea9bb7a6d1ff4ac0a003f8c9c7ce5b4ad3a12410d7accc4  training/v1_1/build_train_v11.py
+fb4c09197c2eb8bd10a259e7e9cd5af63f5a017d4a9e4e2e8d4091ae67c4bbc3  training/v1_1/train_sys1_v11.py
+ae6b251613810ffa6ab12af7a96550c8e565df9b58228d18afb25ab498b8a93b  training/v1_1/train_sys2_v11.py
+e01412a9d09ba0268c2dd39f413ca282e8802f87022f909cab379402f7861386  training/v1_1/eval_v11.py
+91370e5420b8fd67eb377b1d6f4d01df0cb40060ea6e518df65684483afedab7  training/v1_1/assemble_manifest_v11.py
+
+# Audited v1.0 datasets, teacher labels & tie-breaks (calib & eval splits frozen for v1.1)
 4f18b239adcc30952abe6c9fa373850afec5a19150da89b8b1c77505736fd533  .download/v1_data/license_audit.json
 4275f616c1b87c3616b1fc6539009d32d1ac1493c6410f4d0fcfe0f0cf111e45  .download/v1_data/all_raw_v1.jsonl
 833d4109eec2dc11599caa8d6c9df583121ca8346fb47fb7f764c511b5f0f945  .download/v1_models/distill_work/teacher_qwen36_35b.jsonl
@@ -33,22 +41,45 @@ b3c317b7a3641badd5f3a31d6066472f4e4628890ab5950e074b9711aec71ed6  .download/v1_m
 dd5f6d489e00bb495ee0a5b691aa8df2ddef49c03c66666ab9b99492f41e6aed  .download/v1_data/eval_standard_consensus_v1.jsonl
 bb8c5e525329ede4a4d4242426678571f739a2ff5ef38857ac4998d49c00f9a6  .download/v1_data/eval_redteam_consensus_v1.jsonl
 
-# System 1 (ModernBERT-base FP32 ONNX) runtime bundle
+# Audited v1.1 training split & external 20:1 ShellRisk-Bench evaluation slice
+427c999263234a31ed96adce54f138e040e40d22cc5bf043ab9a3c54ba5948a6  .download/v1_1/train_v11.jsonl
+3d9d798448cfd70bf3d1bbe28dc567b661d38ad63490929807679e4bb920c0a2  .download/v1_1/train_v11_manifest.json
+d91f527cc27a10eb1e69eb2cb664c5ccefeb5ade0f8bc7694d85ede833c0e22b  .download/v1_1/eval_shellrisk_20to1_v11.jsonl
+
+# System 1 v1.0 (ModernBERT-base FP32 ONNX) runtime bundle
 1b8fa45414167fcbbfc28699a7f4718e80c97432d8267c1457f2108548449e5c  .download/v1_models/modernbert_sudo_guard/model.onnx
 ca870c678352403d107496dc78899fa666ed0f56fef63e88ae398fafe5d78c45  .download/v1_models/modernbert_sudo_guard/tokenizer.json
 fb54f027372062b2ca52282efb04d178a8b57167a00cd8f4e816515823a2c016  .download/v1_models/modernbert_sudo_guard/tokenizer_config.json
 870039fc339eb94dde853d39251313143b23480ac8c371b1702857e0501f946e  .download/v1_models/modernbert_sudo_guard/config.json
 fea1263b1215c5a46ec545c4b3cc9ffec5fa01b76cae8a86f6608a5f34dbc9b1  .download/v1_models/modernbert_sudo_guard/calibration.json
 
-# System 2 (Distilled Qwen3.5 GGUF) weights
+# System 2 v1.0 (Distilled Qwen3.5 GGUF) weights
 8edcde39444c746fd31a2021d2c31f843561c948bcc314f298e92850da331579  .download/v1_models/qwen08b_gguf/qwen08b-sudo-guard-v1-q8_0.gguf
 9741a77cd39204dab03a4832e8a61a007dcde739a168f797f7752559b3185b5a  .download/v1_models/qwen08b_gguf/qwen08b-sudo-guard-v1-q4_k_m.gguf
 83d3701af9c027c32648ddcff65c2f0096dbe6f338d945b3d12b6a15c8a6dcf3  .download/v1_models/qwen2b_gguf/qwen2b-sudo-guard-v1-q8_0.gguf
 906ef18808eb9ce4be4b2c7c4ec196f2e8382bec046ba98488e77770218689d4  .download/v1_models/qwen2b_gguf/qwen2b-sudo-guard-v1-q4_k_m.gguf
 
-# Distillation, training & CPU-only evaluation manifests/reports
+# System 1 v1.1 (ModernBERT-base FP32 ONNX + Class-Conditional CRC) runtime bundle
+6f23883ef4a7e9d24e8633e0ae4f96a7455fd3739ed540d1f6e7d9d06a6a2881  .download/v1_1/modernbert_sudo_guard_v11/model.onnx
+6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30  .download/v1_1/modernbert_sudo_guard_v11/tokenizer.json
+5926e6ec4294f80294bd98d9176defa9fbae7f140525d06a1da987488e74a973  .download/v1_1/modernbert_sudo_guard_v11/tokenizer_config.json
+870039fc339eb94dde853d39251313143b23480ac8c371b1702857e0501f946e  .download/v1_1/modernbert_sudo_guard_v11/config.json
+d9af30bf22844f9d54f00a73a3e476bb82448b682824d63cfb3970dfb20f7278  .download/v1_1/modernbert_sudo_guard_v11/calibration.json
+d1f41ed9fddbc736a8d8c91d4c95ecec1637afdcf9bc5b2d3df35ec940d3d5cc  .download/v1_1/modernbert_sudo_guard_v11/sys1_train_mistakes_v11.jsonl
+
+# System 2 v1.1 (Distilled Qwen3.5-0.8B GGUF) weights
+be0be603994e5274c3e5ffaaafdf002bdddf7783b073af2cc44b4fd209a1f7d5  .download/v1_1/qwen08b_v11_gguf/qwen08b-sudo-guard-v1.1-q8_0.gguf
+9eaeb1637f59a7c625f4d911dd358914095f121fddc0b710c932f253513595f0  .download/v1_1/qwen08b_v11_gguf/qwen08b-sudo-guard-v1.1-q4_k_m.gguf
+
+# Distillation, training & CPU-only evaluation manifests/reports (v1.0 & v1.1)
 0350ae9f244ee029eb7a1547c1e1a8a88e6c838229a39c44764187d0fe574e69  .download/v1_models/distill_work/distill_manifest.json
 2b95d9f1f14c638215e9fa4fffcba92a6d86fea6903812ef53ffdd82d053ca6a  .download/v1_models/training_manifest.json
 44f2dae7fa75a62852665cb2c9a2bda90919160b0b7fc1ae7c3d558b2ffc9806  .download/v1_models/eval_summary_v1.json
 4c11577da55a47d1793f34743b5fee349b853dcf6718bafd7aa95a38064d856e  .download/v1_models/eval_errors_v1.json
 89fa144867d127b1861ecefb47024b251f685cc4b9beb3531ffd692042372eb8  .download/v1_models/eval_report_v1.html
+40df5faf72101fdc8088a42e61f5d585d1f553105e8d7cdb7b8ec390bab7a1d5  .download/v1_1/sys1_manifest_v11.json
+f516da886721b830ff4bfdfa85cbc564ff03bebc81dd53964ff7f6190acbd03b  .download/v1_1/sys2_manifest_v11.json
+20cb2c7d823123fbe5516ed710300b58e8b3ba146b9e8d64b5d81ebf30ac9919  .download/v1_1/training_manifest_v11.json
+7a44c9c7eae043c52a9cf7c018707af2816aac2188ed1923a6658c524a3fc4f2  .download/v1_1/eval_summary_v11.json
+f86cdeb9ba9d625534e99d4ffaa567e49d4f05ce5fab0022dedc8d279d4307cd  .download/v1_1/eval_errors_v11.json
+c26d480aa7dc3d68056c91c3aba31a77cf92cce123eec64294324deeb05db323  .download/v1_1/eval_report_v11.html

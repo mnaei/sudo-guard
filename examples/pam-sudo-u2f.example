@@ -1,0 +1,74 @@
+# ==============================================================================
+# sudo-guard v1.1 Opt-In Hardening Example: /etc/pam.d/sudo with FIDO2 (pam_u2f)
+# or Out-of-Band Headless Approval (WebAuthn / ntfy) Fallback
+# ==============================================================================
+#
+# HOW STACKING WORKS:
+#   1. sudo-guard evaluates every `sudo` / `sudoedit` command first:
+#      - ALLOW (in enforce mode) -> exits 0 -> PAM `sufficient` succeeds
+#        immediately with zero user friction.
+#      - WARN / DENY / circuit breaker / shadow / error -> exits 1 -> PAM falls
+#        through to the next authentication module.
+#   2. Option A (Local Workstation — FIDO2 Hardware Key via Yubico pam-u2f):
+#      Escalated commands require physical presence + FIDO2 User Verification
+#      (PIN or biometric via `userverification=1`) with an interactive `cue`
+#      prompt — no password typed into shell history or agent PTYs.
+#   3. Option B (Headless AI Agents / SSH — Out-of-Band WebAuthn / ntfy):
+#      Escalated commands trigger an out-of-band push notification (e.g.,
+#      Apache-2.0 `sudo-approve` over WebAuthn + ntfy) so a human approves or
+#      rejects the exact command from their phone/browser without exposing a
+#      password to the headless agent.
+#   4. Standard Password Fallback (ALWAYS KEEP AT BOTTOM):
+#      Preserves zero-lockout recovery if your FIDO2 key is unplugged or the
+#      out-of-band hub is unreachable.
+#
+# SECURITY WARNINGS:
+#   - NEVER add `nouserok` to `auth sufficient pam_u2f.so`! With `sufficient`,
+#     `nouserok` causes pam_u2f to return PAM_SUCCESS for any user lacking a
+#     registered key, completely bypassing authentication.
+#   - Keep `/etc/pam.d/sudo-i` UNHOOKED so `sudo -i` always requires direct
+#     interactive authentication.
+#   - Always keep an open root shell (`sudo -i` or console) while editing
+#     `/etc/pam.d/sudo`, and test in a second terminal before closing it.
+#
+# FIDO2 SETUP (Debian/Ubuntu: `sudo apt install libpam-u2f pamu2fcfg`;
+#              Fedora: `sudo dnf install pam-u2f pamu2fcfg`;
+#              Arch: `sudo pacman -S pam-u2f`):
+#   sudo mkdir -p /etc/Yubico
+#   pamu2fcfg -u ops | sudo tee /etc/Yubico/u2f_keys
+#   sudo chmod 0644 /etc/Yubico/u2f_keys
+#   (Storing mappings in root-owned /etc/Yubico/u2f_keys prevents an
+#    unprivileged process or agent from appending a rogue key to ~/.config/.)
+# ==============================================================================
+
+#%PAM-1.0
+
+# 1. Session environment (Debian/Ubuntu standard defaults)
+session    required   pam_env.so readenv=1 user_readenv=0
+session    required   pam_env.so readenv=1 envfile=/etc/default/locale user_readenv=0
+
+# 2. Primary gate: sudo-guard local CPU-only Stage 0/0.5 -> CRC Sys1 -> Sys2 cascade
+auth       sufficient pam_exec.so quiet /opt/sudo-guard/pam_sudo_guard_helper.py
+
+# 3A. Local workstation fallback: FIDO2 hardware touch + PIN/biometric verification
+#     (Do NOT add `nouserok` when using `sufficient`!)
+auth       sufficient pam_u2f.so authfile=/etc/Yubico/u2f_keys cue userverification=1
+
+# 3B. Alternative headless AI-agent fallback: out-of-band WebAuthn / ntfy approval
+#     (e.g., Apache-2.0 sudo-approve). Uncomment and replace with your verified
+#     root-owned helper path when operating headless agents without a local FIDO2 key:
+# auth       sufficient pam_exec.so quiet /usr/local/bin/sudo-approve-pam
+
+# 4. Final fail-closed, zero-lockout standard Linux password authentication
+#    Debian / Ubuntu:
+@include common-auth
+@include common-account
+@include common-session-noninteractive
+
+#    Fedora / RHEL / CentOS / Rocky / Arch equivalent (replace the three @include lines above):
+# auth       substack   system-auth
+# account    include    system-auth
+# password   include    system-auth
+# session    optional   pam_keyinit.so revoke
+# session    required   pam_limits.so
+# session    include    system-auth

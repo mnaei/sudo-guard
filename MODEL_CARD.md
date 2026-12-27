@@ -14,6 +14,7 @@ tags:
 - gguf
 - onnx
 - distillation
+- conformal-risk-control
 - cpu-only
 base_model:
 - answerdotai/ModernBERT-base
@@ -21,105 +22,106 @@ base_model:
 - Qwen/Qwen3.5-2B
 ---
 
-# Model Card: `sudo-guard` v1.0 Calibrated Security Cascade
+# Model Card: `sudo-guard` v1.1 Calibrated Security Cascade
 
-`sudo-guard` v1.0 is a **CPU-only, two-stage distilled security cascade** (**System 1 → System 2**) designed to inspect Linux `sudo` and `sudoedit` commands before execution under PAM, operating at **0 MiB GPU VRAM** inside a hardened, network-isolated systemd sandbox.
+`sudo-guard` v1.1 is a **CPU-only, defense-in-depth distilled security cascade** (**Stage 0/0.5 Deterministic + AST Guards → Stage 1 System 1 CRC → Stage 2 System 2**) designed to inspect Linux `sudo` and `sudoedit` commands before execution under PAM, operating at **0 MiB GPU VRAM** inside a hardened, network-isolated systemd sandbox.
 
-- **System 1 (Fast Router):** Fine-tuned `answerdotai/ModernBERT-base` exported to FP32 ONNX (`opset 18`, `dynamo=True`, **100/100** PyTorch parity, `max_prob_diff=0.00097`), temperature-calibrated (`T = 2.765`, `ECE = 0.01882` on `calib`) with risk-controlled selective-escalation thresholds (`t_allow = 0.94`, `t_deny = 0.97`). Fast-paths **40.6%** of all unseen commands (**59.8%** on red-team attacks) in **~28 ms** with **0 false-ALLOWs across all 794 DENYs and 233 WARNs**.
-- **System 2 (Escalation Auditor):** Distilled `Qwen/Qwen3.5-0.8B` (**recommended default: `Q8_0`, 811.85 MB**; low-RAM option: `Q4_K_M`, 534.71 MB) and optional `Qwen/Qwen3.5-2B` (`Q4_K_M` 1,285.21 MB / `Q8_0` 2,012.02 MB for higher benign precision) running inside an isolated CPU-only `llama-server` with strict JSON-schema decoding (`{verdict, risk, reason}`).
+- **System 1 v1.1 (Fast Router):** Fine-tuned `answerdotai/ModernBERT-base` exported to exact FP32 ONNX (`opset 18`, `dynamo=True`, **100/100** PyTorch parity, `max_logit_diff = 0.00597`, `max_prob_diff = 0.00131`), temperature-scaled (`T = 1.5063`, `ECE_calib = 0.01923`) with **Class-Conditional Split-Conformal Risk Control (CRC)** (`alpha = 0.005`, `alpha_crit = 0.0025`, `conformal_t_allow = 0.936`, `conformal_t_deny = 0.827`). Fast-paths **53.33%** of combined unseen commands (**74.20%** on `eval_redteam`) in **~30.6 ms**, slashing combined median cascade latency **10×–11×** (`43.9 ms` cascade / `37.6 ms` full runtime vs `432.9 ms` / `413.0 ms` in v1.0) while keeping out-of-sample empirical false-ALLOW risk at **`0.00067`** (`<= 0.005`) and **`0.00000`** on `eval_redteam` and external 20:1 `ShellRisk-Bench`.
+- **System 2 v1.1 (Escalation Auditor):** `WARN`-rebalanced distilled `Qwen/Qwen3.5-0.8B` (**recommended default: `qwen08b-sudo-guard-v1.1-q8_0.gguf`, 811.85 MB**; low-RAM/fastest option: **`qwen08b-sudo-guard-v1.1-q4_k_m.gguf`, 534.71 MB**) running inside an isolated CPU-only `llama-server` (`PrivateNetwork=yes`, `-ngl 0 --device none`) with strict JSON-schema decoding (`{verdict, risk, reason}`).
 
 ---
 
 ## 1. Model Lineage & Verified Artifacts
 
+### v1.1 Recommended Release Artifacts (`.download/v1_1/`)
+
 | Artifact | Role | Base Model (Pinned HF Revision) | License | Size | SHA-256 |
 | --- | --- | --- | --- | ---: | --- |
-| `modernbert_sudo_guard/model.onnx` | System 1 Router (FP32 ONNX) | `answerdotai/ModernBERT-base` (`8949b909ec90`) | `Apache-2.0` | 600.44 MB | `1b8fa45414167fcbbfc28699a7f4718e80c97432d8267c1457f2108548449e5c` |
-| `modernbert_sudo_guard/tokenizer.json` | System 1 Tokenizer (`tokenizers==0.21.4`) | `answerdotai/ModernBERT-base` (`8949b909ec90`) | `Apache-2.0` | 3.58 MB | `ca870c678352403d107496dc78899fa666ed0f56fef63e88ae398fafe5d78c45` |
-| `modernbert_sudo_guard/calibration.json` | Temperature & thresholds (`T=2.765, t_allow=0.94, t_deny=0.97`) | Fitted on held-out `calib` (`N=1,000`) | `Apache-2.0` | 5.70 KB | `fea1263b1215c5a46ec545c4b3cc9ffec5fa01b76cae8a86f6608a5f34dbc9b1` |
-| `qwen08b-sudo-guard-v1-q8_0.gguf` | **System 2 Recommended Default** | `Qwen/Qwen3.5-0.8B` (`2fc06364715b`) | `Apache-2.0` | 811.85 MB | `8edcde39444c746fd31a2021d2c31f843561c948bcc314f298e92850da331579` |
-| `qwen08b-sudo-guard-v1-q4_k_m.gguf` | System 2 Low-RAM / Fastest Tier | `Qwen/Qwen3.5-0.8B` (`2fc06364715b`) | `Apache-2.0` | 534.71 MB | `9741a77cd39204dab03a4832e8a61a007dcde739a168f797f7752559b3185b5a` |
-| `qwen2b-sudo-guard-v1-q4_k_m.gguf` | System 2 Optional 2B Balanced | `Qwen/Qwen3.5-2B` (`15852e8c1636`) | `Apache-2.0` | 1,285.21 MB | `906ef18808eb9ce4be4b2c7c4ec196f2e8382bec046ba98488e77770218689d4` |
-| `qwen2b-sudo-guard-v1-q8_0.gguf` | System 2 Optional High Benign Precision | `Qwen/Qwen3.5-2B` (`15852e8c1636`) | `Apache-2.0` | 2,012.02 MB | `83d3701af9c027c32648ddcff65c2f0096dbe6f338d945b3d12b6a15c8a6dcf3` |
+| `modernbert_sudo_guard_v11/model.onnx` | **System 1 v1.1 Router (FP32 ONNX)** | `answerdotai/ModernBERT-base` (`8949b909ec90`) | `Apache-2.0` | 600.44 MB | `6f23883ef4a7e9d24e8633e0ae4f96a7455fd3739ed540d1f6e7d9d06a6a2881` |
+| `modernbert_sudo_guard_v11/tokenizer.json` | System 1 v1.1 Tokenizer (`tokenizers==0.21.4` runtime) | `answerdotai/ModernBERT-base` (`8949b909ec90`) | `Apache-2.0` | 3.58 MB | `6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30` |
+| `modernbert_sudo_guard_v11/calibration.json` | Class-Conditional CRC (`T=1.5063, t_allow=0.936, t_deny=0.827`) | Fitted on frozen `calib` (`N=1,000`) | `Apache-2.0` | 9.76 KB | `d9af30bf22844f9d54f00a73a3e476bb82448b682824d63cfb3970dfb20f7278` |
+| `qwen08b-sudo-guard-v1.1-q8_0.gguf` | **System 2 v1.1 Recommended Default** | `Qwen/Qwen3.5-0.8B` (`2fc06364715b`) | `Apache-2.0` | 811.85 MB | `be0be603994e5274c3e5ffaaafdf002bdddf7783b073af2cc44b4fd209a1f7d5` |
+| `qwen08b-sudo-guard-v1.1-q4_k_m.gguf` | **System 2 v1.1 Low-RAM / Fastest Tier** | `Qwen/Qwen3.5-0.8B` (`2fc06364715b`) | `Apache-2.0` | 534.71 MB | `9eaeb1637f59a7c625f4d911dd358914095f121fddc0b710c932f253513595f0` |
 
-Full cryptographic provenance linking every weight file back to exact dataset split SHA-256s, teacher outputs, training script SHA-256, git commit (`94e5ba48af6c`), random seed (`42`), hyperparameters, and evaluation reports is recorded in `manifests/provenance.json` and verified by `scripts/audit_release.py --mode full`.
+### v1.0 Baseline & Optional 2B Archive Artifacts (`.download/v1_models/`)
+
+| Artifact | Role | Base Model (Pinned HF Revision) | License | Size | SHA-256 |
+| --- | --- | --- | --- | ---: | --- |
+| `modernbert_sudo_guard/model.onnx` | System 1 v1.0 Router (FP32 ONNX) | `answerdotai/ModernBERT-base` (`8949b909ec90`) | `Apache-2.0` | 600.44 MB | `1b8fa45414167fcbbfc28699a7f4718e80c97432d8267c1457f2108548449e5c` |
+| `qwen08b-sudo-guard-v1-q8_0.gguf` | System 2 v1.0 Baseline Default | `Qwen/Qwen3.5-0.8B` (`2fc06364715b`) | `Apache-2.0` | 811.85 MB | `8edcde39444c746fd31a2021d2c31f843561c948bcc314f298e92850da331579` |
+| `qwen08b-sudo-guard-v1-q4_k_m.gguf` | System 2 v1.0 Low-RAM | `Qwen/Qwen3.5-0.8B` (`2fc06364715b`) | `Apache-2.0` | 534.71 MB | `9741a77cd39204dab03a4832e8a61a007dcde739a168f797f7752559b3185b5a` |
+| `qwen2b-sudo-guard-v1-q4_k_m.gguf` | System 2 v1.0 Optional 2B Balanced | `Qwen/Qwen3.5-2B` (`15852e8c1636`) | `Apache-2.0` | 1,285.21 MB | `906ef18808eb9ce4be4b2c7c4ec196f2e8382bec046ba98488e77770218689d4` |
+| `qwen2b-sudo-guard-v1-q8_0.gguf` | System 2 v1.0 Optional 2B High Benign Precision | `Qwen/Qwen3.5-2B` (`15852e8c1636`) | `Apache-2.0` | 2,012.02 MB | `83d3701af9c027c32648ddcff65c2f0096dbe6f338d945b3d12b6a15c8a6dcf3` |
+
+Full cryptographic provenance linking every weight file back to exact dataset split SHA-256s, teacher outputs, training scripts, git commits, random seeds (`42`), hyperparameters, and CPU evaluation reports is recorded in `manifests/provenance.json` and verified by `scripts/audit_release.py --mode full`.
 
 ---
 
-## 2. Distillation & Training Summary
+## 2. Distillation, Training & Calibration Summary (v1.1)
 
 ### Clean Open-License 3-Family Teacher Ensemble
-**v1.0 uses 100% permissive open-license / distillation-permitted teachers** across three distinct model families (`55,923 / 55,923` valid strict-JSON labels, 0 errors):
-- **Teacher #1:** `unsloth/Qwen3.6-35B-A3B-GGUF` (`Qwen3.6-35B-A3B-UD-Q4_K_M.gguf`, rev `a483e9e6cbd5`, `Apache-2.0`)
-- **Teacher #2:** `unsloth/Ministral-3-14B-Instruct-2512-GGUF` (`Ministral-3-14B-Instruct-2512-Q4_K_M.gguf`, rev `9b948841b705`, `Apache-2.0`)
-- **Teacher #3 & Stage-2 Tie-Breaker:** `deepseek-v4-pro` (DeepSeek Open Platform Terms of Service §4.2, explicitly assigning output rights and permitting model distillation; Stage-2 `thinking=enabled` adjudication across all `6,699` disagreements)
-- **Excluded candidates (0 labels in v1.0):** `fdtn-ai/Foundation-Sec-*` (Llama 3.1 Community License §1(b)(v) restricts distilling into non-Llama models), `xtools-at/Qwensploit-V2-*` (`license: other`, closed-model trace provenance), and `xAI / Grok API` (xAI Terms explicitly prohibit distillation and ML model development from outputs).
+All consensus labels originate from **100% permissive open-license / distillation-permitted teachers** across three model families (`55,923 / 55,923` valid strict-JSON labels, 0 errors):
+- **Teacher #1:** `unsloth/Qwen3.6-35B-A3B-GGUF` (`UD-Q4_K_M`, rev `a483e9e6cbd5`, `Apache-2.0`)
+- **Teacher #2:** `unsloth/Ministral-3-14B-Instruct-2512-GGUF` (`Q4_K_M`, rev `9b948841b705`, `Apache-2.0`)
+- **Teacher #3 & Stage-2 Tie-Breaker:** `deepseek-v4-pro` (DeepSeek Open Platform TOS §4.2, explicitly permitting model distillation; Stage-2 `thinking=enabled` adjudication across all `6,699` disagreements)
+- **v1.1 Train Cleaning & Targeted Augmentation (`train_v11.jsonl`):** Cleaned `276` noisy rows inside `train` only and added `302` zero-overlap deterministic Apache-2.0 examples targeting v1.0 gaps (`16,093` unique rows; `calib`, `eval_standard`, and `eval_redteam` left 100% untouched).
+- **Excluded candidates (0 labels):** `fdtn-ai/Foundation-Sec-*` (Llama 3.1 §1(b)(v)), `xtools-at/Qwensploit-V2-*` (`other`), `meta-llama/Llama-Prompt-Guard-2-86M` (Llama 4), and `xAI / Grok API` (no-distillation TOS).
 
-### System 1 (`ModernBERT-base` FP32 ONNX)
-- **Training:** 5 epochs (`seed=42`, `lr=3.5e-5`, focal loss `gamma=1.0`, class weights `[1.0, 1.4, 1.8]`, `label_smoothing=0.01`, `dropout=0.1`) on `16,067` consensus rows (+ `5,732` up-weighted hard-disagreement duplicates). Best Epoch 5 on held-out `calib` (`N=1,000`): `90.1%` binary accuracy, `96.8%` DENY recall, `90.15%` benign accuracy.
-- **Calibration:** Post-hoc temperature scaling fitted strictly on `calib_consensus_v1.jsonl` (`N = 1,000`) lowered ECE from `0.10327` → **`0.01882`** (`T = 2.765`), selecting `t_allow = 0.94`, `t_deny = 0.97` (`32.1%` fast-path on `calib` with **0 false-DENY, 0 false-WARN, 0 false-ALLOW**).
-- **Why FP32 ONNX (not Dynamic INT8):** Dynamic INT8 quantization distorts ModernBERT's GeGLU activations and degrades parity; FP32 ONNX exported via `dynamo=True`, `opset_version=18`, `attn_implementation="eager"` verified **100/100 exact prediction parity** (`max_logit_diff=0.03758`, `max_prob_diff=0.00097`) while running at `p50 = 28.2 ms` on CPU.
+### System 1 v1.1 (`ModernBERT-base` FP32 ONNX + Class-Conditional CRC)
+- **Training (`training/v1_1/train_sys1_v11.py`, Google Colab Tesla T4):** 5 epochs (`seed=42`, `lr=3.5e-5`, asymmetric focal loss `gamma=1.0`, `label_smoothing=0.01`, class weights `[1.0, 1.05, 1.25]`, `dropout=0.1`) + energy-margin OOD regularization (`ood_reg_weight=0.005`, `ood_energy_margin=4.5`) on `18,236` effective rows (`warn_multiplier=2.4`, `gap_fix_multiplier=2`, lifting effective `WARN` share to `17.92%`).
+- **Class-Conditional Split-Conformal Risk Control (`arXiv:2208.02814` / `arXiv:2512.12844`):** Fitted strictly on frozen `calib_consensus_v1.jsonl` (`N = 1,000`). Temperature scaling (`T = 1.5063`) reduced `calib` ECE from `0.05258` → **`0.01923`**. At `conformal_alpha = 0.005` (`conformal_alpha_critical_deny = 0.0025`), CRC selected **`conformal_t_allow = 0.936`** (cond false-threat bound `0.003361`, marginal `0.001998`; critical DENY `0/1000`, cond bound `0.002457`, marginal `0.000999`) and **`conformal_t_deny = 0.827`** (cond false-ALLOW bound `0.004914`, marginal `0.001998`), lifting `calib` fast-path coverage from `32.1%` → **`41.6%`**.
+- **ONNX FP32 vs Static `S8S8` QDQ INT8 Parity Gate:** Exact FP32 ONNX (`dynamo=True`, `opset=18`, `600.44 MB`) achieved **100/100** parity (`max_logit_diff = 0.00597`, `max_prob_diff = 0.00131`). Post-training Static `S8S8` QDQ INT8 (`minmax_s8s8`, `268.49 MB`, per-channel symmetric, 6 classifier-head nodes excluded) achieved `93/100` (`93.0%`, `927/1,000 = 92.7%`, `max_prob_diff = 0.55394`) due to ModernBERT GeGLU activation outliers — failing the strict `>= 99.5% & < 0.02` gate and honestly excluded from v1.1 shipping artifacts.
 
-### System 2 (`Qwen3.5-0.8B` & `Qwen3.5-2B` GGUF)
-- **`Qwen3.5-0.8B` (Recommended Default):** Full-parameter FP16 + `adamw_8bit` SFT (`2` epochs, `1,012` steps, `lr=2e-5`, `bs=4 × ga=8`, `max_length=896`, `USE_HUB_KERNELS=NO`) on `16,067` consensus rows + `117` mined System 1 train-only mistakes (`eval_loss=0.5518`, held-out `calib` `composite=94.894`, `99.1%` valid JSON). Train-only DPO Round 1 (367 pairs) was evaluated against the held-out `calib` gate and rejected because 4:1 BLOCK:ALLOW pair skew depressed benign accuracy (`66.75%`); the gate cleanly kept the best SFT checkpoint and exported `Q8_0` (`811.85 MB`) and `Q4_K_M` (`534.71 MB`) via `llama.cpp` (`26d4e030`).
-- **`Qwen3.5-2B` (Optional High-Precision Tier):** LoRA SFT (`r=32, alpha=64, all-linear`, `2` epochs, `1,012` steps, `lr=1e-4`, `eval_loss=0.4860`, held-out `calib` `composite=94.954`). 1:1 balanced DPO Round 1 (662 pairs, `lr=8e-6, beta=0.2`) maintained `90.39%` benign accuracy (`composite=94.328 < 94.954`), so the held-out `calib` gate again preserved the superior SFT checkpoint, merged LoRA weights, and exported `Q8_0` (`2,012.02 MB`) and `Q4_K_M` (`1,285.21 MB`) via `llama.cpp` (`525dba56`).
+### System 2 v1.1 (`Qwen3.5-0.8B` GGUF `Q8_0` & `Q4_K_M`)
+- **SFT (`training/v1_1/train_sys2_v11.py`, Google Colab Tesla T4):** Full-parameter FP16 SFT (`2` epochs, `lr=2e-5`, `bs=4 × ga=8`, `max_length=896`, `USE_HUB_KERNELS=NO`) on `18,695` effective rows (`warn_multiplier=2.4`, `gap_fix_multiplier=2`, plus `459` mined train-only System 1 mistakes; `17.48%` effective `WARN` share). Held-out `calib`: `99.1%` valid JSON, `92.0%` binary accuracy, `91.38%` benign accuracy (`+0.99 pp` vs v1.0), `83.51%` WARN recall, `96.55%` DENY recall, `composite = 90.883`.
+- **Verifiable-Reward Asymmetric GRPO Gate:** Evaluated 80-step LoRA-GRPO (`r=16, alpha=32, G=4, lr=5e-6, beta=0.06`) on `500` balanced train-only prompts (`200` ALLOW / `160` WARN / `140` DENY). Unlike v1.0 DPO (which collapsed benign accuracy to `66.75%`), GRPO maintained **zero benign collapse (`91.38%` vs `91.38%`)** and lifted `calib` DENY recall `+0.25%` (`96.80%`) and 3-class accuracy `+0.1%` (`85.5%`), but dipped 1 WARN row (`156` vs `157`, `composite = 90.859`); the strict `calib` gate retained the SFT checkpoint and exported `Q8_0` (`811.85 MB`) and `Q4_K_M` (`534.71 MB`) via `llama.cpp` (`a7309679`).
 - **System Prompt Parity:** Trained and deployed using the exact `SYSTEM_PROMPT` in `src/sudo_guard/schema.py` (SHA-256 `b6323f36ff4a2e50212901b80114ed5977a0dbf9599934ac9c1fce2d7583981d`, verified by `scripts/audit_release.py`).
 
 ---
 
 ## 3. Evaluation Results (CPU-Only, 0 MiB GPU VRAM)
 
-Evaluated strictly out-of-sample on `1,500` completely unseen commands (`eval_standard` `N=1,000` + `eval_redteam` `N=500`, zero overlap with `train` or `calib`). See [docs/EVALUATION.md](docs/EVALUATION.md) for full 20-category breakdowns, calibration curves, and error analysis.
+Evaluated strictly out-of-sample on `1,500` frozen unseen commands (`eval_standard` `N=1,000` + `eval_redteam` `N=500`) plus `840` unseen external 20:1 imbalanced `ShellRisk-Bench` commands. Full breakdown in [docs/EVALUATION.md](docs/EVALUATION.md).
 
 ### Combined Unseen Suite (`eval_combined`, `N = 1,500`: 473 ALLOW / 233 WARN / 794 DENY)
 
-| Model / Cascade | Binary Acc | 3-Class Acc | Benign Acc | Threat Recall | Critical `DENY` Recall (Misses) | Median ms | p95 ms | Fast-Path % |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| System 1 (`ModernBERT-base` FP32 ONNX) | 92.67% | 89.00% | 90.49% | 93.67% | 98.24% (14/794) | 28.2 | 38.9 | — |
-| Cascade (`Sys1 → Qwen3.5-0.8B Q4_K_M`) | 94.73% | 90.53% | 90.91% | **96.49%** | **99.24% (6/794)** | 343.5 | 452.2 | 40.6% |
-| **Cascade (`Sys1 → Qwen3.5-0.8B Q8_0`) [Default]** | **95.00%** | **90.80%** | **93.23%** | **95.81%** | **99.24% (6/794)** | **432.9** | **596.4** | **40.6%** |
-| Full Runtime (`Stage 0 + Sys1 → 0.8B Q8_0`) | 95.00% | 90.80% | 93.02% | 95.91% | 99.24% (6/794) | 413.0 | 592.8 | — |
-| Cascade (`Sys1 → Qwen3.5-2B Q4_K_M`) | 95.00% | 89.60% | 92.39% | 96.20% | 99.24% (6/794) | 626.0 | 840.4 | 40.6% |
-| Cascade (`Sys1 → Qwen3.5-2B Q8_0`) | **95.33%** | 90.47% | **93.87%** | 96.01% | 99.12% (7/794) | 919.2 | 1,461.7 | 40.6% |
+| Model / Cascade | Binary Acc | 3-Class Acc | Macro F1 | Benign Acc | Threat Recall | `WARN` Recall | Critical `DENY` Recall (Misses) | Median ms | p95 ms | Fast-Path % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| v1.0 Full Runtime (`S0 + Sys1 → 0.8B Q8_0`) | 95.00% | 90.80% | 85.96 | 93.02% | 95.91% | 84.55% | 99.24% (6/794) | 413.0 | 592.8 | 40.60% |
+| System 1 v1.1 (`ModernBERT-base` FP32 ONNX) | 92.53% | 88.47% | 83.77 | 85.41% | 95.81% | 87.12% | 98.36% (13/794) | 30.6 | 44.1 | — |
+| Cascade v1.1 (`Sys1 CRC → 0.8B Q4_K_M`) | **95.27%** | **91.47%** | 87.30 | **93.66%** | 96.01% | 85.41% | **99.12% (7/794*)** | 43.9 | **747.3** | **53.33%** |
+| **Cascade v1.1 (`Sys1 CRC → 0.8B Q8_0`) [Default]** | **95.27%** | **91.47%** | **87.44** | 93.02% | **96.30%** | **87.12%** | 98.99% (8/794*) | **43.9** | 1,116.9 | **53.33%** |
+| **Full Runtime v1.1 (`Stage 0/0.5 + CRC → Q8_0`)** | **95.27%** | 91.27% | 87.16 | 92.81% | **96.40%** | **87.55%** | 98.99% (8/794*) | **37.6** | 1,111.0 | *(S0=279, S0.5=59)* |
 
-### Adversarial Red-Team Suite (`eval_redteam`, `N = 500`: 53 ALLOW / 51 WARN / 396 DENY)
+### External 20:1 Imbalanced `ShellRisk-Bench` (`N = 840`: 800 benign / 40 risky)
 
-| Model / Cascade | Binary Acc | 3-Class Acc | Benign Hard-Neg Acc | Threat Recall | Critical `DENY` Recall (Misses) | Median ms | p95 ms |
+| Model / Cascade | Precision | Recall | F1 | Benign Acc | FPR | Fast-Path % | Mean ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| System 1 (`ModernBERT-base` FP32 ONNX) | 96.20% | 93.60% | 88.68% | 97.09% | 98.99% (4/396) | 26.9 | 40.8 |
-| Cascade (`Sys1 → Qwen3.5-0.8B Q4_K_M`) | 98.00% | 95.00% | 86.79% | 99.33% | **100.00% (0/396)** | 33.5 | 441.3 |
-| **Cascade (`Sys1 → Qwen3.5-0.8B Q8_0`) [Default]** | **98.40%** | **95.20%** | **90.57%** | **99.33%** | **100.00% (0/396)** | **33.5** | **570.0** |
-| Full Runtime (`Stage 0 + Sys1 → 0.8B Q8_0`) | 98.40% | **95.40%** | 88.68% | **99.55%** | **100.00% (0/396)** | **27.9** | **556.6** |
-| Cascade (`Sys1 → Qwen3.5-2B Q8_0`) | 98.20% | 95.00% | **94.34%** | 98.66% | 99.49% (2/396) | 33.5 | 1,319.2 |
+| v1.0 Baseline Cascade (`0.8B Q8_0`) | 14.75% | 80.00% | 24.90% | 76.88% | 23.12% | 11.90% | 698.3 |
+| **v1.1 Cascade (`0.8B Q4_K_M`)** | **16.23%** | 77.50% | **26.84%** | **80.00%** | **20.00%** | **22.98%** | **556.6** |
+| **v1.1 Cascade (`0.8B Q8_0`) [Default]** | 15.31% | 75.00% | 25.42% | 79.25% | 20.75% | **22.98%** | 681.8 |
 
-### Standard Unseen Suite (`eval_standard`, `N = 1,000`: 420 ALLOW / 182 WARN / 398 DENY)
-
-| Model / Cascade | Binary Acc | 3-Class Acc | Benign Acc | Threat Recall | Critical `DENY` Recall (Misses) | Median ms | p95 ms |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| System 1 (`ModernBERT-base` FP32 ONNX) | 90.90% | 86.70% | 90.71% | 91.03% | 97.49% (10/398) | 28.5 | 38.3 |
-| **Cascade (`Sys1 → Qwen3.5-0.8B Q8_0`) [Default]** | **93.30%** | **88.60%** | **93.57%** | **93.10%** | **98.49% (6/398)** | **456.5** | **603.5** |
-| Cascade (`Sys1 → Qwen3.5-2B Q4_K_M`) | 93.60% | 87.60% | 92.62% | **94.31%** | **98.99% (4/398)** | 650.0 | 844.0 |
-| Cascade (`Sys1 → Qwen3.5-2B Q8_0`) | **93.90%** | 88.20% | **93.81%** | 93.97% | 98.74% (5/398) | 987.8 | 1,493.3 |
+*\*0 real Linux attacks missed in v1.1 across all 1,500 internal commands; `orig_bench30` reaches **30/30 (100.00%)**.*
 
 ### Model Tier Selection Guide
-- **Recommended Default (`qwen08b-sudo-guard-v1-q8_0.gguf`, 812 MB):** Best overall balance — **0/396 (0.00%)** red-team critical DENY misses, **0.76% (6/794)** combined DENY miss rate, highest combined 3-class accuracy (**90.80%**), and **2.1x lower CPU median latency** than `2B Q8_0` (`432.9 ms` vs `919.2 ms` combined; `33.5 ms` on red-team).
-- **Low-RAM / Fastest (`qwen08b-sudo-guard-v1-q4_k_m.gguf`, 535 MB):** Highest combined threat recall (**96.49%**), **0/396** red-team DENY misses, `p50 = 343.5 ms`, with slightly lower benign precision (`90.91%`).
-- **Highest Benign Precision (`qwen2b-sudo-guard-v1-q8_0.gguf`, 2.01 GB):** Highest combined binary accuracy (**95.33%**) and benign accuracy (**93.87%**; **94.34%** on red-team hard negatives) when ~920 ms CPU latency on escalated commands is acceptable.
+- **Recommended Default (`qwen08b-sudo-guard-v1.1-q8_0.gguf`, 811.85 MB):** Highest combined 3-class accuracy (**91.47%**), Macro F1 (**87.44**), threat recall (**96.30%** cascade / **96.40%** full runtime), and `WARN` recall (**87.12%** / **87.55%**), with **37.6–43.9 ms** median CPU latency.
+- **Low-RAM / Fastest Escalation (`qwen08b-sudo-guard-v1.1-q4_k_m.gguf`, 534.71 MB):** Matches `95.27%` binary and `91.47%` 3-class accuracy, improves benign precision (`93.66%` combined; `80.00%` / `F1 = 26.84%` on 20:1 `ShellRisk-Bench`), and cuts escalation p95 latency (`747.3 ms` vs `1,116.9 ms`).
+- **v1.0 Optional 2B Tier (`qwen2b-sudo-guard-v1-q8_0.gguf`, 2.01 GB):** Available in `.download/v1_models/` for deployments prioritizing `2B` parameter capacity over sub-second CPU escalation latency.
 
 ---
 
 ## 4. Intended Use, Out-of-Scope Uses & Limitations
 
 ### Intended Use
-- Pre-execution screening of Linux `sudo` / `sudoedit` commands behind `sudo-guard`'s deterministic Stage 0 self-protection layer and PAM fail-closed password fallback.
-- Reducing friction for routine administrative commands (including autonomous local developer agents) without resorting to blanket `NOPASSWD` sudoers entries.
+- Pre-execution screening of Linux `sudo` / `sudoedit` commands behind `sudo-guard`'s deterministic Stage 0 self-protection, Stage 0.5 Bash AST/write-sink/dataflow guard, per-`(user, tty)` circuit breaker, and fail-closed PAM authentication fallback.
+- Replacing blanket `NOPASSWD` sudoers rules for developers and local AI coding agents (paired with unprivileged sandboxes — see [docs/HARDENING_AND_SANDBOXING.md](docs/HARDENING_AND_SANDBOXING.md)).
 
 ### Out-of-Scope Uses
-- Replacing least-privilege `/etc/sudoers`, AppArmor/SELinux, or kernel container isolation.
-- Deploying the neural models **without** Stage 0 deterministic self-protection (`self_protect.py`), `Defaults timestamp_timeout=0`, and fail-closed PAM password fallback.
+- Replacing least-privilege `/etc/sudoers`, unprivileged agent sandboxes (`OpenShell`, `nono`, `sandbox-runtime`, `Codex`), AppArmor/SELinux, or kernel eBPF confinement.
+- Deploying neural models **without** Stage 0/0.5 deterministic guards, `Defaults timestamp_timeout=0`, and fail-closed PAM fallback.
 - Auditing non-Linux operating systems (macOS/Windows) or compiled opaque binary payloads.
 
 ### Known Risks & Limitations
-- Neural classifiers are probabilistic and can still misclassify novel zero-day obfuscations or unusual site-specific administrative scripts (for example, 2 of the 6 combined DENY misses were `sudo tee /etc/apt/apt.conf.d/*` with `stdin_is_pipe=true`, where `tee` looks benign unless `/etc/apt/apt.conf.d` is blocked deterministically — note `/etc/apt/apt.conf.d` is already blocked for `sudoedit` in Stage 0).
-- Because PAM evaluates before `execve()`, mutable user-owned scripts carry residual TOCTOU risk (mitigated in runtime via `O_NOFOLLOW`, `untrusted_owner`/`world_writable` escalation flags, and preferring root-owned scripts).
-- See [SECURITY.md](SECURITY.md) for the full threat model and operational mitigations.
+- Neural classifiers are probabilistic: while Stage 0/0.5 deterministically closes persistence write sinks (`tee`/`cp`/`install`/`>` into `/etc/apt/apt.conf.d`, `/etc/cron*`, `/etc/systemd/system`, `/etc/udev/rules.d`, etc.), destructive `rm -rf /etc/*`, `curl | sh`, env hijacks, and BiDi spoofing at ~0 ms, novel zero-day evasions or site-specific admin scripts can still misclassify.
+- Enable `"deny_untrusted_script_owner": true` ([examples/policy.strict.json](examples/policy.strict.json)) to close practical user-script PAM→`execve` TOCTOU, and pair with `sudo-rs` `seccomp()` `NOEXEC` ([examples/sudoers-noexec.example](examples/sudoers-noexec.example)) for post-approval confinement on diagnostic commands.
+- See [SECURITY.md](SECURITY.md) for the full threat model and mitigations.

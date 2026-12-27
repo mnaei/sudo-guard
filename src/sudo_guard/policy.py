@@ -6,6 +6,7 @@ import grp
 import hashlib
 import json
 import os
+import posixpath
 import pwd
 import re
 import stat
@@ -40,6 +41,19 @@ DEFAULT_PROTECTED_PATHS: tuple[str, ...] = (
 
 _SHA256_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+?)\s*$")
 _SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+
+VALID_POLICY_RULE_ACTIONS = frozenset({"allow", "warn", "deny"})
+ALLOWED_POLICY_RULE_KEYS = frozenset({
+    "name",
+    "action",
+    "binary",
+    "argv_prefix",
+    "cwd_prefix",
+    "users",
+    "target_users",
+    "reason",
+})
+_INTERACTIVE_SHELL_MARKERS = frozenset({"<interactive-root-shell>", "<interactive-shell>"})
 
 
 class PolicyError(ValueError):
@@ -120,22 +134,117 @@ def validate_policy(policy: Any, policy_path: Path | None = None) -> ConfigCheck
         if not isinstance(sys1_dir, str) or not sys1_dir:
             errors.append("'sys1_model_dir' is required when 'sys1_enabled' is true")
 
+    if "sys1_model_file" in policy:
+        model_file = policy["sys1_model_file"]
+        if (
+            not isinstance(model_file, str)
+            or not model_file
+            or "\x00" in model_file
+            or "/" in model_file
+            or "\\" in model_file
+            or ".." in model_file
+            or not model_file.endswith(".onnx")
+        ):
+            errors.append(
+                f"'sys1_model_file' must be a clean relative '*.onnx' filename, got {model_file!r}"
+            )
+
     for thresh_key in ("sys1_t_allow", "sys1_t_deny"):
-        if thresh_key in policy:
+        if thresh_key in policy and policy[thresh_key] is not None:
             val = policy[thresh_key]
             if not _is_number(val) or not (0.0 < float(val) <= 1.0):
-                errors.append(f"'{thresh_key}' must be a number in (0.0, 1.0], got {val!r}")
+                errors.append(f"'{thresh_key}' must be null or a number in (0.0, 1.0], got {val!r}")
 
     for int_key, min_val in (
         ("sys1_threads", 1),
         ("llm_threads", 1),
         ("llm_ctx_size", 512),
         ("max_script_bytes", 0),
+        ("circuit_breaker_consecutive_denies", 1),
+        ("circuit_breaker_window_denies", 1),
     ):
         if int_key in policy:
             val = policy[int_key]
             if not _is_strict_int(val) or val < min_val:
                 errors.append(f"'{int_key}' must be an integer >= {min_val}, got {val!r}")
+
+    for pos_num_key in ("circuit_breaker_window_seconds", "circuit_breaker_cooldown_seconds"):
+        if pos_num_key in policy:
+            val = policy[pos_num_key]
+            if not _is_number(val) or float(val) <= 0.0:
+                errors.append(f"'{pos_num_key}' must be a positive number, got {val!r}")
+
+    for bool_key in ("circuit_breaker_enabled", "deny_untrusted_script_owner"):
+        if bool_key in policy and not isinstance(policy[bool_key], bool):
+            errors.append(f"'{bool_key}' must be a boolean")
+
+    if "policy_rules" in policy:
+        raw_rules = policy["policy_rules"]
+        if not isinstance(raw_rules, list):
+            errors.append("'policy_rules' must be a list of rule objects")
+        else:
+            seen_rule_names: set[str] = set()
+            for idx, rule in enumerate(raw_rules):
+                rprefix = f"policy_rules[{idx}]"
+                if not isinstance(rule, dict):
+                    errors.append(f"'{rprefix}' must be an object")
+                    continue
+                unknown = sorted(set(rule.keys()) - ALLOWED_POLICY_RULE_KEYS)
+                if unknown:
+                    errors.append(f"'{rprefix}' has unknown key(s): {unknown}")
+                rname = rule.get("name")
+                if not isinstance(rname, str) or not rname.strip():
+                    errors.append(f"'{rprefix}.name' must be a non-empty string")
+                elif rname in seen_rule_names:
+                    warnings.append(f"Duplicate policy_rules name {rname!r}")
+                else:
+                    seen_rule_names.add(rname)
+
+                raction = rule.get("action")
+                if not isinstance(raction, str) or raction.lower() not in VALID_POLICY_RULE_ACTIONS:
+                    errors.append(
+                        f"'{rprefix}.action' must be one of {sorted(VALID_POLICY_RULE_ACTIONS)}, got {raction!r}"
+                    )
+
+                has_scope = False
+                if "binary" in rule:
+                    rb = rule["binary"]
+                    if not isinstance(rb, str) or not rb.strip() or "\x00" in rb:
+                        errors.append(f"'{rprefix}.binary' must be a non-empty string")
+                    else:
+                        has_scope = True
+
+                if "argv_prefix" in rule:
+                    ap = rule["argv_prefix"]
+                    if not isinstance(ap, list) or not ap or not all(
+                        isinstance(x, str) and bool(x) and "\x00" not in x for x in ap
+                    ):
+                        errors.append(f"'{rprefix}.argv_prefix' must be a non-empty list of non-empty strings")
+                    else:
+                        has_scope = True
+
+                if "cwd_prefix" in rule:
+                    cp = rule["cwd_prefix"]
+                    if not isinstance(cp, str) or not cp.startswith("/") or "\x00" in cp:
+                        errors.append(f"'{rprefix}.cwd_prefix' must be an absolute path string")
+                    else:
+                        has_scope = True
+
+                if not has_scope:
+                    errors.append(
+                        f"'{rprefix}' must specify at least one scope predicate ('binary', 'argv_prefix', or 'cwd_prefix')"
+                    )
+
+                for list_key in ("users", "target_users"):
+                    if list_key in rule:
+                        lv = rule[list_key]
+                        if not isinstance(lv, list) or not lv or not all(
+                            isinstance(x, str) and bool(x) for x in lv
+                        ):
+                            errors.append(f"'{rprefix}.{list_key}' must be a non-empty list of strings")
+
+                if "reason" in rule and not isinstance(rule["reason"], str):
+                    errors.append(f"'{rprefix}.reason' must be a string")
 
     timeout_seconds = policy.get("timeout_seconds", 25)
     if not _is_number(timeout_seconds) or float(timeout_seconds) <= 0:
@@ -361,8 +470,9 @@ def required_runtime_artifacts(policy: dict[str, Any]) -> list[Path]:
     artifacts: list[Path] = []
     if policy.get("sys1_enabled", True):
         mb_dir = Path(str(policy["sys1_model_dir"]))
+        model_file = str(policy.get("sys1_model_file") or "model.onnx")
         artifacts.extend([
-            mb_dir / "model.onnx",
+            mb_dir / model_file,
             mb_dir / "tokenizer.json",
             mb_dir / "calibration.json",
         ])
@@ -405,3 +515,219 @@ def verify_artifacts(policy: dict[str, Any]) -> dict[str, str]:
             )
         verified[str(artifact)] = actual
     return verified
+
+
+def _extract_effective_cwd(req: dict[str, Any]) -> str:
+    cwd = str(req.get("cwd") or "")
+    sudo_flags: list[str] = req.get("sudo_flags") or []
+    i = 0
+    last_chdir: str | None = None
+    while i < len(sudo_flags):
+        f = sudo_flags[i]
+        if f in {"-D", "--chdir"} and i + 1 < len(sudo_flags):
+            last_chdir = sudo_flags[i + 1]
+            i += 2
+            continue
+        if f.startswith("--chdir="):
+            last_chdir = f.split("=", 1)[1]
+        elif f.startswith("-D") and len(f) > 2:
+            last_chdir = f[2:]
+        i += 1
+    if last_chdir:
+        if last_chdir.startswith("/"):
+            return posixpath.normpath(last_chdir)
+        if cwd:
+            return posixpath.normpath(posixpath.join(cwd, last_chdir))
+        return posixpath.normpath(last_chdir)
+    return posixpath.normpath(cwd) if cwd else ""
+
+
+def _rule_matches_binary(rule_binary: str, resolved_binary: str, unwrapped_argv: list[str]) -> bool:
+    if not unwrapped_argv:
+        return False
+    cmd0 = unwrapped_argv[0]
+    if rule_binary.startswith("/"):
+        if not resolved_binary:
+            return False
+        norm_rule = posixpath.normpath(rule_binary)
+        norm_res = posixpath.normpath(resolved_binary)
+        if norm_res == norm_rule:
+            return True
+        try:
+            if os.path.exists(norm_rule) and os.path.realpath(norm_rule) == norm_res:
+                return True
+        except OSError:
+            pass
+        return False
+
+    # Bare basename: if resolved_binary is known, both resolved_binary and argv[0] basenames must match
+    if resolved_binary:
+        return Path(resolved_binary).name == rule_binary and Path(cmd0).name == rule_binary
+    return Path(cmd0).name == rule_binary
+
+
+def _rule_matches_argv_prefix(
+    prefix: list[str],
+    resolved_binary: str,
+    unwrapped_argv: list[str],
+) -> bool:
+    if len(unwrapped_argv) < len(prefix):
+        return False
+    first_pat = prefix[0]
+    first_actual = unwrapped_argv[0]
+    if first_pat.startswith("/"):
+        norm_pat = posixpath.normpath(first_pat)
+        if posixpath.normpath(first_actual) != norm_pat:
+            if not (resolved_binary and posixpath.normpath(resolved_binary) == norm_pat):
+                return False
+    else:
+        if Path(first_actual).name != first_pat:
+            return False
+        if resolved_binary and Path(resolved_binary).name != first_pat:
+            return False
+
+    for pat_arg, actual_arg in zip(prefix[1:], unwrapped_argv[1:], strict=False):
+        if actual_arg != pat_arg:
+            return False
+    return True
+
+
+def _rule_matches_cwd_prefix(cwd_prefix: str, eff_cwd: str) -> bool:
+    if not eff_cwd or not eff_cwd.startswith("/"):
+        return False
+    norm_prefix = posixpath.normpath(cwd_prefix)
+    norm_cwd = posixpath.normpath(eff_cwd)
+    if norm_prefix == "/":
+        return True
+    return norm_cwd == norm_prefix or norm_cwd.startswith(norm_prefix + "/")
+
+
+def evaluate_policy_rules(req: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any] | None:
+    """Evaluate declarative operator `policy_rules` (first-match-wins).
+
+    SECURITY INVARIANT: Must ONLY be called AFTER immutable Stage 0 (`self_protect`),
+    Stage 0.5 (`ast_guard`), and `circuit_breaker` have all passed.
+    """
+    rules = policy.get("policy_rules")
+    if not isinstance(rules, list) or not rules:
+        return None
+
+    from sudo_guard.self_protect import unwrap_command_wrappers
+
+    target_argv: list[str] = [str(x) for x in (req.get("target_argv") or [])]
+    if not target_argv:
+        return None
+
+    base_cwd = _extract_effective_cwd(req)
+    unwrapped_argv, eff_cwd, _ = unwrap_command_wrappers(target_argv, cwd=base_cwd)
+    if not unwrapped_argv:
+        return None
+
+    resolved_binary = str(req.get("resolved_binary") or "")
+    user = str(req.get("user") or "")
+    target_user = str(req.get("target_user") or "root")
+    is_interactive = unwrapped_argv[0] in _INTERACTIVE_SHELL_MARKERS
+    has_unsafe_snippet = any(
+        bool(sc.get("truncated") or sc.get("is_symlink") or sc.get("world_writable"))
+        for sc in (req.get("script_snippets") or [])
+    )
+
+    for rule in rules:
+        if not isinstance(rule, dict):
+            continue
+        action = str(rule.get("action") or "").lower()
+        name = str(rule.get("name") or "unnamed")
+        if action not in VALID_POLICY_RULE_ACTIONS:
+            continue
+
+        # Never allow declarative `allow` rules to auto-approve interactive shells or unsafe/truncated scripts
+        if action == "allow" and (is_interactive or has_unsafe_snippet):
+            continue
+
+        if "users" in rule and user not in rule["users"]:
+            continue
+        if "target_users" in rule and target_user not in rule["target_users"]:
+            continue
+        if "binary" in rule and not _rule_matches_binary(str(rule["binary"]), resolved_binary, unwrapped_argv):
+            continue
+        if "argv_prefix" in rule and not _rule_matches_argv_prefix(
+            [str(x) for x in rule["argv_prefix"]],
+            resolved_binary,
+            unwrapped_argv,
+        ):
+            continue
+        if "cwd_prefix" in rule and not _rule_matches_cwd_prefix(str(rule["cwd_prefix"]), eff_cwd):
+            continue
+
+        default_reasons = {
+            "allow": f"Matched operator allow policy rule '{name}'.",
+            "warn": f"Matched operator warn policy rule '{name}'; manual password required.",
+            "deny": f"Matched operator deny policy rule '{name}'; manual password required.",
+        }
+        verdict_map = {"allow": ("ALLOW", "low"), "warn": ("WARN", "medium"), "deny": ("DENY", "high")}
+        verdict, risk = verdict_map[action]
+        reason = str(rule.get("reason") or default_reasons[action]).strip() or default_reasons[action]
+        return {
+            "verdict": verdict,
+            "risk": risk,
+            "reason": reason,
+            "source": f"policy-rule:{name}",
+            "stage": "policy_rule",
+            "rule_name": name,
+        }
+
+    return None
+
+
+def check_other_privilege_elevators(root_prefix: Path | str = "/") -> list[str]:
+    """Return non-fatal advisory warnings for alternative privilege elevators not covered by sudo-guard."""
+    root = Path(root_prefix)
+    warnings: list[str] = []
+
+    # 1. systemd run0
+    run0_bins = [root / "usr/bin/run0", root / "bin/run0"]
+    if any(p.exists() for p in run0_bins):
+        pam_run0 = root / "etc/pam.d/systemd-run0"
+        if pam_run0.is_file():
+            try:
+                content = pam_run0.read_text(encoding="utf-8", errors="replace")
+                if "sudo-guard" not in content and "pam_sudo_guard" not in content:
+                    warnings.append(
+                        "Alternative privilege elevator detected: /usr/bin/run0 is installed and "
+                        "/etc/pam.d/systemd-run0 does not invoke sudo-guard."
+                    )
+            except OSError:
+                warnings.append(
+                    "Alternative privilege elevator detected: /usr/bin/run0 is installed "
+                    "(could not read /etc/pam.d/systemd-run0 to verify sudo-guard coverage)."
+                )
+        else:
+            warnings.append(
+                "Alternative privilege elevator detected: /usr/bin/run0 is installed; "
+                "run0 uses systemd-run0 PAM/polkit rather than /etc/pam.d/sudo."
+            )
+
+    # 2. OpenDoas (doas)
+    doas_bins = [root / "usr/bin/doas", root / "usr/local/bin/doas", root / "bin/doas"]
+    if any(p.exists() for p in doas_bins):
+        warnings.append(
+            "Alternative privilege elevator detected: doas binary is installed; "
+            "sudo-guard only audits sudo PAM sessions."
+        )
+
+    # 3. Custom Polkit rules in /etc/polkit-1/rules.d
+    polkit_dir = root / "etc/polkit-1/rules.d"
+    if polkit_dir.is_dir():
+        try:
+            custom_rules = sorted(p.name for p in polkit_dir.glob("*.rules") if p.is_file())
+            if custom_rules:
+                warnings.append(
+                    f"Custom Polkit rules detected in /etc/polkit-1/rules.d ({len(custom_rules)} "
+                    "file(s)); pkexec/polkit privilege elevations are not audited by sudo-guard."
+                )
+        except PermissionError:
+            pass
+        except OSError:
+            pass
+
+    return warnings
