@@ -410,3 +410,12 @@ def test_cli_broken_pipe_exits_cleanly_without_traceback(tmp_path: Path) -> None
     assert b"Traceback" not in stderr
     assert stderr == b""
     assert proc.returncode == 0
+
+
+def test_default_socket_path_matches_installer() -> None:
+    from sudo_safeguard.policy import DEFAULT_SOCKET_PATH
+
+    assert str(DEFAULT_SOCKET_PATH) == "/run/sudo-safeguard/safeguard.sock"
+    install_sh = (Path(__file__).resolve().parents[1] / "install.sh").read_text(encoding="utf-8")
+    assert str(DEFAULT_SOCKET_PATH) in install_sh
+

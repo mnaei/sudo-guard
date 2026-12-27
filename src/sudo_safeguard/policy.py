@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_POLICY_PATH = Path(os.environ.get("SUDO_SAFEGUARD_POLICY", "/opt/sudo-safeguard/policy.json"))
-DEFAULT_SOCKET_PATH = Path(os.environ.get("SUDO_SAFEGUARD_SOCKET", "/run/sudo-safeguard/safesafeguard.sock"))
+DEFAULT_SOCKET_PATH = Path(os.environ.get("SUDO_SAFEGUARD_SOCKET", "/run/sudo-safeguard/safeguard.sock"))
 DEFAULT_LOG_PATH = Path(os.environ.get("SUDO_SAFEGUARD_LOG", "/var/log/sudo-safeguard/decisions.jsonl"))
 DEFAULT_LLAMA_BIN = Path(os.environ.get("SUDO_SAFEGUARD_LLAMA_BIN", "/opt/sudo-safeguard/bin/llama-server"))
 DEFAULT_LLAMA_LIB = Path(os.environ.get("SUDO_SAFEGUARD_LLAMA_LIB", "/opt/sudo-safeguard/bin"))
