@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """v1.0 Reproducible Student Training, Calibration, Iterative DPO & Export Pipeline.
 
-Trains and exports the sudo-guard v1.0 two-stage cascade on Colab GPU (T4/L4/A100/H100):
+Trains and exports the sudo-safeguard v1.0 two-stage cascade on Colab GPU (T4/L4/A100/H100):
   1. System 1: ``answerdotai/ModernBERT-base`` (Apache-2.0) 3-class calibrated router
      - Asymmetric focal (or weighted CE) loss + dropout tuning + train-only hard upweighting
      - Strictly held-out 1,000-row calibration: temperature scaling, ECE/Brier reliability stats,
@@ -1253,7 +1253,7 @@ def train_qwen_student(
 
     gguf_dir = out_dir / f"{slug}_gguf"
     gguf_dir.mkdir(parents=True, exist_ok=True)
-    f16_gguf = gguf_dir / f"{slug}-sudo-guard-v1-f16.gguf"
+    f16_gguf = gguf_dir / f"{slug}-sudo-safeguard-v1-f16.gguf"
     subprocess.run(
         [
             sys.executable,
@@ -1271,7 +1271,7 @@ def train_qwen_student(
     exported_ggufs: dict[str, Any] = {}
     for qt in quant_types:
         q_slug = qt.lower()
-        q_path = gguf_dir / f"{slug}-sudo-guard-v1-{q_slug}.gguf"
+        q_path = gguf_dir / f"{slug}-sudo-safeguard-v1-{q_slug}.gguf"
         subprocess.run([str(quant_bin), str(f16_gguf), str(q_path), qt], env=qenv, check=True)
         exported_ggufs[q_path.name] = {
             "quant": qt,
@@ -1325,7 +1325,7 @@ def _slug_for_model(model_id: str) -> str:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="sudo-guard v1.0 reproducible student training pipeline")
+    ap = argparse.ArgumentParser(description="sudo-safeguard v1.0 reproducible student training pipeline")
     ap.add_argument("--data-dir", type=Path, required=True, help="Directory with train_consensus.jsonl & calib_consensus.jsonl")
     ap.add_argument("--out-dir", type=Path, required=True, help="Output directory for trained models & manifest")
     ap.add_argument("--distill-manifest", type=Path, default=None, help="Optional distill_manifest.json to embed teacher provenance")
@@ -1361,7 +1361,7 @@ def main() -> int:
 
     parity = verify_schema_parity()
     if parity.get("checked") and not parity.get("ok"):
-        raise RuntimeError(f"Schema parity failure vs src/sudo_guard/schema.py: {parity['mismatches']}")
+        raise RuntimeError(f"Schema parity failure vs src/sudo_safeguard/schema.py: {parity['mismatches']}")
 
     train_path = (
         args.data_dir / "train_consensus_v1.jsonl"
@@ -1401,7 +1401,7 @@ def main() -> int:
 
     def _write_manifest(mb_m: dict[str, Any], s2_m: dict[str, Any]) -> None:
         full_manifest = {
-            "pipeline": "sudo-guard-v1.0-student-training",
+            "pipeline": "sudo-safeguard-v1.0-student-training",
             "timestamp_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "git_commit": get_git_commit(),
             "training_script": "training/v1_train/train_students_v1.py",

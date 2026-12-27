@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble unified sudo-guard v1.1.0 training_manifest_v11.json with full SHA-256 lineage."""
+"""Assemble unified sudo-safeguard v1.1.0 training_manifest_v11.json with full SHA-256 lineage."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ def main() -> int:
         assert actual_sha == gmeta["sha256"], f"SHA mismatch on {gname}: {actual_sha} != {gmeta['sha256']}"
 
     unified = {
-        "pipeline": "sudo-guard-v1.1.0-student-training",
+        "pipeline": "sudo-safeguard-v1.1.0-student-training",
         "version": "1.1.0",
         "timestamp_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "git_commit": git_commit,

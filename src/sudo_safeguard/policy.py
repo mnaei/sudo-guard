@@ -14,29 +14,29 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-DEFAULT_POLICY_PATH = Path(os.environ.get("SUDO_GUARD_POLICY", "/opt/sudo-guard/policy.json"))
-DEFAULT_SOCKET_PATH = Path(os.environ.get("SUDO_GUARD_SOCKET", "/run/sudo-guard/guard.sock"))
-DEFAULT_LOG_PATH = Path(os.environ.get("SUDO_GUARD_LOG", "/var/log/sudo-guard/decisions.jsonl"))
-DEFAULT_LLAMA_BIN = Path(os.environ.get("SUDO_GUARD_LLAMA_BIN", "/opt/sudo-guard/bin/llama-server"))
-DEFAULT_LLAMA_LIB = Path(os.environ.get("SUDO_GUARD_LLAMA_LIB", "/opt/sudo-guard/bin"))
+DEFAULT_POLICY_PATH = Path(os.environ.get("SUDO_SAFEGUARD_POLICY", "/opt/sudo-safeguard/policy.json"))
+DEFAULT_SOCKET_PATH = Path(os.environ.get("SUDO_SAFEGUARD_SOCKET", "/run/sudo-safeguard/safesafeguard.sock"))
+DEFAULT_LOG_PATH = Path(os.environ.get("SUDO_SAFEGUARD_LOG", "/var/log/sudo-safeguard/decisions.jsonl"))
+DEFAULT_LLAMA_BIN = Path(os.environ.get("SUDO_SAFEGUARD_LLAMA_BIN", "/opt/sudo-safeguard/bin/llama-server"))
+DEFAULT_LLAMA_LIB = Path(os.environ.get("SUDO_SAFEGUARD_LLAMA_LIB", "/opt/sudo-safeguard/bin"))
 
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 
 DEFAULT_PROTECTED_PATHS: tuple[str, ...] = (
-    "/opt/sudo-guard",
+    "/opt/sudo-safeguard",
     "/etc/pam.d",
     "/etc/pam.conf",
     "/etc/sudoers",
     "/etc/sudoers.d",
     "/etc/sudo.conf",
     "/etc/ld.so.preload",
-    "/etc/systemd/system/sudo-guard.service",
-    "/etc/systemd/system/sudo-guard.service.d",
-    "/usr/lib/systemd/system/sudo-guard.service",
-    "/lib/systemd/system/sudo-guard.service",
-    "/usr/local/bin/sudo-guard-ctl",
-    "/var/log/sudo-guard",
-    "/run/sudo-guard",
+    "/etc/systemd/system/sudo-safeguard.service",
+    "/etc/systemd/system/sudo-safeguard.service.d",
+    "/usr/lib/systemd/system/sudo-safeguard.service",
+    "/lib/systemd/system/sudo-safeguard.service",
+    "/usr/local/bin/sudo-safeguard-ctl",
+    "/var/log/sudo-safeguard",
+    "/run/sudo-safeguard",
 )
 
 _SHA256_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+?)\s*$")
@@ -81,7 +81,7 @@ def _is_number(value: Any) -> bool:
 
 
 def load_policy(path: Path | str = DEFAULT_POLICY_PATH) -> dict[str, Any]:
-    """Load and validate a sudo-guard policy JSON file."""
+    """Load and validate a sudo-safeguard policy JSON file."""
     policy_path = Path(path)
     try:
         raw = json.loads(policy_path.read_text(encoding="utf-8"))
@@ -294,7 +294,7 @@ def validate_policy(policy: Any, policy_path: Path | None = None) -> ConfigCheck
 
 
 def user_allowed_by_policy(username: str, policy: dict[str, Any]) -> bool:
-    """Return True if `username` is eligible for sudo-guard evaluation via allow_users or allow_groups."""
+    """Return True if `username` is eligible for sudo-safeguard evaluation via allow_users or allow_groups."""
     if not username:
         return False
 
@@ -612,7 +612,7 @@ def evaluate_policy_rules(req: dict[str, Any], policy: dict[str, Any]) -> dict[s
     if not isinstance(rules, list) or not rules:
         return None
 
-    from sudo_guard.self_protect import unwrap_command_wrappers
+    from sudo_safeguard.self_protect import unwrap_command_wrappers
 
     target_argv: list[str] = [str(x) for x in (req.get("target_argv") or [])]
     if not target_argv:
@@ -680,7 +680,7 @@ def evaluate_policy_rules(req: dict[str, Any], policy: dict[str, Any]) -> dict[s
 
 
 def check_other_privilege_elevators(root_prefix: Path | str = "/") -> list[str]:
-    """Return non-fatal advisory warnings for alternative privilege elevators not covered by sudo-guard."""
+    """Return non-fatal advisory warnings for alternative privilege elevators not covered by sudo-safeguard."""
     root = Path(root_prefix)
     warnings: list[str] = []
 
@@ -691,15 +691,15 @@ def check_other_privilege_elevators(root_prefix: Path | str = "/") -> list[str]:
         if pam_run0.is_file():
             try:
                 content = pam_run0.read_text(encoding="utf-8", errors="replace")
-                if "sudo-guard" not in content and "pam_sudo_guard" not in content:
+                if "sudo-safeguard" not in content and "pam_sudo_safeguard" not in content:
                     warnings.append(
                         "Alternative privilege elevator detected: /usr/bin/run0 is installed and "
-                        "/etc/pam.d/systemd-run0 does not invoke sudo-guard."
+                        "/etc/pam.d/systemd-run0 does not invoke sudo-safeguard."
                     )
             except OSError:
                 warnings.append(
                     "Alternative privilege elevator detected: /usr/bin/run0 is installed "
-                    "(could not read /etc/pam.d/systemd-run0 to verify sudo-guard coverage)."
+                    "(could not read /etc/pam.d/systemd-run0 to verify sudo-safeguard coverage)."
                 )
         else:
             warnings.append(
@@ -712,7 +712,7 @@ def check_other_privilege_elevators(root_prefix: Path | str = "/") -> list[str]:
     if any(p.exists() for p in doas_bins):
         warnings.append(
             "Alternative privilege elevator detected: doas binary is installed; "
-            "sudo-guard only audits sudo PAM sessions."
+            "sudo-safeguard only audits sudo PAM sessions."
         )
 
     # 3. Custom Polkit rules in /etc/polkit-1/rules.d
@@ -723,7 +723,7 @@ def check_other_privilege_elevators(root_prefix: Path | str = "/") -> list[str]:
             if custom_rules:
                 warnings.append(
                     f"Custom Polkit rules detected in /etc/polkit-1/rules.d ({len(custom_rules)} "
-                    "file(s)); pkexec/polkit privilege elevations are not audited by sudo-guard."
+                    "file(s)); pkexec/polkit privilege elevations are not audited by sudo-safeguard."
                 )
         except PermissionError:
             pass

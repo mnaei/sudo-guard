@@ -1,9 +1,9 @@
 # ==============================================================================
-# sudo-guard v1.1 Opt-In Hardening Example: sudo-rs seccomp() NOEXEC Template
+# sudo-safeguard v1.1 Opt-In Hardening Example: sudo-rs seccomp() NOEXEC Template
 # ==============================================================================
 #
 # PURPOSE:
-#   Once sudo-guard approves a command at the PAM boundary, the target binary
+#   Once sudo-safeguard approves a command at the PAM boundary, the target binary
 #   executes with root privileges. Applying `NOEXEC:` to read-only and
 #   diagnostic commands blocks post-approval child `execve()` / `execveat()`
 #   syscalls so an approved utility cannot spawn an interactive root shell or
@@ -20,21 +20,21 @@
 #   - Do NOT apply NOEXEC globally to ALL commands! Package managers (apt, dnf,
 #     pacman), shell scripts, compilers, and tools that invoke helper binaries
 #     legitimately require execve() and will fail under NOEXEC.
-#   - Keep /etc/sudoers.d/90-sudo-guard (`Defaults timestamp_timeout=0`) intact
+#   - Keep /etc/sudoers.d/90-sudo-safeguard (`Defaults timestamp_timeout=0`) intact
 #     so every sudo invocation still re-enters PAM.
 #   - Sudoers uses last-match-wins ordering: install this drop-in AFTER generic
-#     %sudo / %wheel ALL rules (e.g., /etc/sudoers.d/95-sudo-guard-noexec) so
+#     %sudo / %wheel ALL rules (e.g., /etc/sudoers.d/95-sudo-safeguard-noexec) so
 #     the NOEXEC tag actually takes effect for the listed diagnostic commands.
 #
 # INSTALLATION (ALWAYS validate with visudo before deploying):
 #   sudo install -m 0440 -o root -g root examples/sudoers-noexec.example \
-#       /etc/sudoers.d/95-sudo-guard-noexec
+#       /etc/sudoers.d/95-sudo-safeguard-noexec
 #   sudo visudo -c
 # ==============================================================================
 
 # Read-only / single-binary diagnostic commands that never need child execve().
 # Adjust paths for your distribution (Debian/Ubuntu/Fedora/Arch usr-merged /usr/bin).
-Cmnd_Alias SUDO_GUARD_NOEXEC_DIAG = \
+Cmnd_Alias SUDO_SAFEGUARD_NOEXEC_DIAG = \
     /usr/bin/cat *, \
     /usr/bin/head *, \
     /usr/bin/tail *, \
@@ -58,7 +58,7 @@ Cmnd_Alias SUDO_GUARD_NOEXEC_DIAG = \
 
 # Enforce NOEXEC on diagnostic commands for the sudo group (Debian/Ubuntu).
 # For Fedora/RHEL/Arch, replace `%sudo` with `%wheel` (or an explicit user such as `ops`).
-%sudo ALL=(root) NOEXEC: SUDO_GUARD_NOEXEC_DIAG
+%sudo ALL=(root) NOEXEC: SUDO_SAFEGUARD_NOEXEC_DIAG
 
 # Optional Fedora/RHEL/Arch alternative (uncomment if your distro uses %wheel):
-# %wheel ALL=(root) NOEXEC: SUDO_GUARD_NOEXEC_DIAG
+# %wheel ALL=(root) NOEXEC: SUDO_SAFEGUARD_NOEXEC_DIAG

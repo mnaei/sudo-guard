@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Chunked Colab transfer + SHA-256 verification helper for sudo-guard v1.0.
+"""Chunked Colab transfer + SHA-256 verification helper for sudo-safeguard v1.0.
 
 Google Colab's Jupyter file transfer hits HTTP 502 on payloads > ~100 MB due to
 base64 serialization limits. This utility splits archives into 48 MB chunks on

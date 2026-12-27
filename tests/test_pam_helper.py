@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import pytest
 
-from sudo_guard import pam_helper
+from sudo_safeguard import pam_helper
 
 
 def test_parse_sudo_argv_standard_and_double_dash() -> None:
@@ -142,7 +142,7 @@ def test_stdin_is_pipe_mode_detection_and_real_pipe() -> None:
     assert pam_helper.is_stdin_pipe_mode(stat.S_IFCHR | 0o620) is False
 
     # Verify against real Linux /proc/<pid>/fd/0 on a pipe vs /dev/null
-    code = "import os, sys; from sudo_guard.pam_helper import detect_stdin_is_pipe; print(detect_stdin_is_pipe(os.getpid()))"
+    code = "import os, sys; from sudo_safeguard.pam_helper import detect_stdin_is_pipe; print(detect_stdin_is_pipe(os.getpid()))"
     env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parent.parent / "src")}
 
     proc_pipe = subprocess.run(
@@ -301,9 +301,9 @@ def test_notify_user_uses_dynamic_pwd_and_double_dash(tmp_path: Path) -> None:
     fake_stat = type("FakeStat", (), {"st_mode": stat.S_IFSOCK | 0o600, "st_uid": 1001})()
 
     with (
-        patch("sudo_guard.pam_helper.pwd.getpwnam", return_value=fake_pw),
-        patch("sudo_guard.pam_helper.os.lstat", return_value=fake_stat),
-        patch("sudo_guard.pam_helper.subprocess.Popen") as mock_popen,
+        patch("sudo_safeguard.pam_helper.pwd.getpwnam", return_value=fake_pw),
+        patch("sudo_safeguard.pam_helper.os.lstat", return_value=fake_stat),
+        patch("sudo_safeguard.pam_helper.subprocess.Popen") as mock_popen,
     ):
         pam_helper.notify_user(
             "alice",
@@ -322,9 +322,9 @@ def test_notify_user_uses_dynamic_pwd_and_double_dash(tmp_path: Path) -> None:
     # Wrong owner UID on bus socket -> must NOT invoke notify-send
     wrong_owner_stat = type("FakeStat", (), {"st_mode": stat.S_IFSOCK | 0o600, "st_uid": 9999})()
     with (
-        patch("sudo_guard.pam_helper.pwd.getpwnam", return_value=fake_pw),
-        patch("sudo_guard.pam_helper.os.lstat", return_value=wrong_owner_stat),
-        patch("sudo_guard.pam_helper.subprocess.Popen") as mock_popen2,
+        patch("sudo_safeguard.pam_helper.pwd.getpwnam", return_value=fake_pw),
+        patch("sudo_safeguard.pam_helper.os.lstat", return_value=wrong_owner_stat),
+        patch("sudo_safeguard.pam_helper.subprocess.Popen") as mock_popen2,
     ):
         pam_helper.notify_user("alice", {"notify_desktop": True}, "DENY", "critical", "cmd", "why")
         assert not mock_popen2.called

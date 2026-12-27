@@ -1,6 +1,6 @@
 # End-to-End Traceability & Cryptographic Provenance
 
-`sudo-guard` is designed so that **every model weight, Conformal Risk Control calibration file, dataset split, Python dependency, evaluation metric, and runtime prompt** can be independently audited from raw open-source inputs all the way to the deployed binary artifacts on disk.
+`sudo-safeguard` is designed so that **every model weight, Conformal Risk Control calibration file, dataset split, Python dependency, evaluation metric, and runtime prompt** can be independently audited from raw open-source inputs all the way to the deployed binary artifacts on disk.
 
 ---
 
@@ -29,7 +29,7 @@ Two tracked manifests under `manifests/` form the root of trust for every releas
 
 ### A. `manifests/artifacts.sha256`
 Standard `sha256sum`-compatible manifest covering:
-- Core runtime contract (`src/sudo_guard/schema.py`) and release audit gate (`scripts/audit_release.py`)
+- Core runtime contract (`src/sudo_safeguard/schema.py`) and release audit gate (`scripts/audit_release.py`)
 - All v1.0 and v1.1 data, training, and evaluation scripts (`training/v1_data/*.py`, `training/v1_train/*.py`, `training/v1_1/*.py`)
 - Audited dataset files (`all_raw_v1.jsonl`, `train_consensus_v1.jsonl`, `calib_consensus_v1.jsonl`, `eval_standard_consensus_v1.jsonl`, `eval_redteam_consensus_v1.jsonl`, `train_v11.jsonl`, external 20:1 `ShellRisk-Bench` evaluation slice, `license_audit.json`)
 - Teacher labeling & tie-breaking outputs
@@ -68,7 +68,7 @@ Structured JSON lineage graph (`schema_version: 1`) recording:
 
 ## 3. License Compliance Policy
 
-To ensure the entire `sudo-guard` release (runtime code + Python dependencies + datasets + weights) can be freely audited, redistributed, and used commercially under **Apache-2.0**, `scripts/audit_release.py` enforces an allowlist of compatible permissive SPDX licenses across **code dependencies, base models, open-weight teachers, and upstream datasets**:
+To ensure the entire `sudo-safeguard` release (runtime code + Python dependencies + datasets + weights) can be freely audited, redistributed, and used commercially under **Apache-2.0**, `scripts/audit_release.py` enforces an allowlist of compatible permissive SPDX licenses across **code dependencies, base models, open-weight teachers, and upstream datasets**:
 
 - **Allowed SPDX Licenses:** `Apache-2.0`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `CC-BY-4.0`, `CC0-1.0`
 - **Audited Runtime/Dev Python Dependencies (`pyproject.toml`):** `tree-sitter` (`MIT`), `tree-sitter-bash` (`MIT`), `onnxruntime` (`MIT`), `tokenizers` (`Apache-2.0`), `numpy` (`BSD-3-Clause`), `pytest` (`MIT`), `ruff` (`MIT`), `setuptools` (`MIT`).
@@ -98,7 +98,7 @@ python3 scripts/audit_release.py --mode code-only --verbose
 5. **License & Attribution Verification:** Validates top-level Apache-2.0 `LICENSE`, `NOTICE` (including `CC-BY-4.0` Enes Deniz / Zenodo DOI, `MIT` `data/bash/LICENSE`, and `tree-sitter` / `tree-sitter-bash` notices), and every license entry in `manifests/provenance.json`.
 6. **SHA-256 Integrity:** Recomputes on-disk SHA-256 for every file in `manifests/artifacts.sha256` and verifies exact equality.
 7. **Unbroken Provenance Chain:** Confirms every model weight and `companion_artifacts` entry in `manifests/provenance.json` resolves to verified base-model revisions, dataset split SHA-256s, teacher outputs, training script SHA-256 + git commit, seeds, hyperparameters, and evaluation report SHA-256s, with zero drift against `manifests/artifacts.sha256`.
-8. **Runtime / Training Parity:** Confirms `src/sudo_guard/schema.py` `SCHEMA_VERSION` and `SYSTEM_PROMPT` SHA-256 match `manifests/provenance.json`.
+8. **Runtime / Training Parity:** Confirms `src/sudo_safeguard/schema.py` `SCHEMA_VERSION` and `SYSTEM_PROMPT` SHA-256 match `manifests/provenance.json`.
 9. **Release Hygiene:** Confirms all required open-source docs, hardening examples (`examples/`), `CHANGELOG.md`, `docs/HARDENING_AND_SANDBOXING.md`, and manifests exist and contain zero unresolved placeholder markers.
 
 ---
@@ -106,7 +106,7 @@ python3 scripts/audit_release.py --mode code-only --verbose
 ## 5. Runtime Verification on Deployed Hosts
 
 Traceability extends onto production endpoints:
-- `sudo-guardd` verifies SHA-256 digests of its local ONNX (`model.onnx` or configured `sys1_model_file`), tokenizer, calibration, and GGUF files at startup and refuses to run on mismatch.
-- `sudo-guard-ctl verify-log` verifies the SHA-256 hash chain of `/var/log/sudo-guard/decisions.jsonl` from genesis to head.
-- `sudo-guard-ctl check-config --verify-artifacts` validates `policy.json` schema, permissions, multi-elevator advisories, and referenced artifact digests prior to restart.
-- `sudo-guard-ctl explain <command...>` exposes the full Stage 0 / Stage 0.5 AST decomposition, matched policy rules, and calibrated model decision trace.
+- `sudo-safeguardd` verifies SHA-256 digests of its local ONNX (`model.onnx` or configured `sys1_model_file`), tokenizer, calibration, and GGUF files at startup and refuses to run on mismatch.
+- `sudo-safeguard-ctl verify-log` verifies the SHA-256 hash chain of `/var/log/sudo-safeguard/decisions.jsonl` from genesis to head.
+- `sudo-safeguard-ctl check-config --verify-artifacts` validates `policy.json` schema, permissions, multi-elevator advisories, and referenced artifact digests prior to restart.
+- `sudo-safeguard-ctl explain <command...>` exposes the full Stage 0 / Stage 0.5 AST decomposition, matched policy rules, and calibrated model decision trace.

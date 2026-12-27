@@ -1,13 +1,13 @@
 [Unit]
-Description=sudo-guard isolated local calibrated sudo approval daemon
+Description=sudo-safeguard isolated local calibrated sudo approval daemon
 After=local-fs.target
 
 [Service]
 Type=simple
-User=sudo-guard
-Group=sudo-guard
+User=sudo-safeguard
+Group=sudo-safeguard
 Nice=10
-ExecStart=/opt/sudo-guard/.venv/bin/sudo-guardd
+ExecStart=/opt/sudo-safeguard/.venv/bin/sudo-safeguardd
 Restart=on-failure
 RestartSec=3
 TimeoutStartSec=180
@@ -32,9 +32,9 @@ RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 SystemCallArchitectures=native
-ReadOnlyPaths=/opt/sudo-guard
-ReadWritePaths=/var/log/sudo-guard
-RuntimeDirectory=sudo-guard
+ReadOnlyPaths=/opt/sudo-safeguard
+ReadWritePaths=/var/log/sudo-safeguard
+RuntimeDirectory=sudo-safeguard
 RuntimeDirectoryMode=0750
 UMask=0027
 

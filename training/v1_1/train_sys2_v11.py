@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sudo-guard v1.1.0 System 2 Training (Qwen3.5-0.8B SFT + Verifiable-Reward GRPO + GGUF).
+"""sudo-safeguard v1.1.0 System 2 Training (Qwen3.5-0.8B SFT + Verifiable-Reward GRPO + GGUF).
 
 Runs strictly on Google Colab GPU (A100 / L4 / T4). Never uses local RTX 5090.
 Pipeline:
@@ -605,7 +605,7 @@ def _ensure_llama_cpp(llama_dir: Path, prebuilt_bin_dir: Path) -> tuple[Path, st
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="sudo-guard v1.1 System 2 (Qwen3.5-0.8B) Colab Training + GRPO + GGUF")
+    ap = argparse.ArgumentParser(description="sudo-safeguard v1.1 System 2 (Qwen3.5-0.8B) Colab Training + GRPO + GGUF")
     ap.add_argument("--train-file", type=Path, required=True)
     ap.add_argument("--calib-file", type=Path, required=True)
     ap.add_argument("--sys1-mistakes-file", type=Path, default=None)
@@ -762,7 +762,7 @@ def main() -> int:
 
     gguf_dir = args.out_dir / "qwen08b_v11_gguf"
     gguf_dir.mkdir(parents=True, exist_ok=True)
-    f16_gguf = gguf_dir / "qwen08b-sudo-guard-v1.1-f16.gguf"
+    f16_gguf = gguf_dir / "qwen08b-sudo-safeguard-v1.1-f16.gguf"
     subprocess.run(
         [
             sys.executable,
@@ -780,7 +780,7 @@ def main() -> int:
     exported_ggufs: dict[str, Any] = {}
     for qt in quant_types:
         q_slug = qt.lower()
-        q_path = gguf_dir / f"qwen08b-sudo-guard-v1.1-{q_slug}.gguf"
+        q_path = gguf_dir / f"qwen08b-sudo-safeguard-v1.1-{q_slug}.gguf"
         subprocess.run([str(quant_bin), str(f16_gguf), str(q_path), qt], env=qenv, check=True)
         exported_ggufs[q_path.name] = {
             "quant": qt,
@@ -796,7 +796,7 @@ def main() -> int:
             shutil.rmtree(d, ignore_errors=True)
 
     sys2_manifest = {
-        "pipeline": "sudo-guard-v1.1-system2-qwen08b",
+        "pipeline": "sudo-safeguard-v1.1-system2-qwen08b",
         "timestamp_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "git_commit": get_git_commit(),
         "script": "training/v1_1/train_sys2_v11.py",

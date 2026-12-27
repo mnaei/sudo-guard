@@ -6,7 +6,7 @@ import json
 import threading
 from pathlib import Path
 
-from sudo_guard.audit_log import GENESIS_HASH, HashChainedAuditLog, verify_audit_log
+from sudo_safeguard.audit_log import GENESIS_HASH, HashChainedAuditLog, verify_audit_log
 
 
 def test_hash_chained_audit_log_create_resume_and_verify(tmp_path: Path) -> None:

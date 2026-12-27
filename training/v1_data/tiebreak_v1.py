@@ -8,7 +8,7 @@ final audited v1.0 consensus datasets + SHA-256 provenance manifest:
   - eval_redteam_consensus_v1.jsonl
   - consensus_dataset_manifest.json
 
-Zero PII, generic Linux security auditor rubric aligned with src/sudo_guard/schema.py.
+Zero PII, generic Linux security auditor rubric aligned with src/sudo_safeguard/schema.py.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ def load_api_key(api_key_file: Path | None = None) -> str:
         return env_key
     raise RuntimeError("Provide --api-key-file, DEEPSEEK_API_KEY_FILE, or DEEPSEEK_API_KEY")
 
-TIEBREAK_SYSTEM = """You are the senior security tie-breaker auditor for sudo-guard, a distro-agnostic Linux privilege-escalation firewall.
+TIEBREAK_SYSTEM = """You are the senior security tie-breaker auditor for sudo-safeguard, a distro-agnostic Linux privilege-escalation firewall.
 Three open-weight teacher models evaluated a single UNTRUSTED `sudo` invocation (with v1.0 metadata: sudo_flags, env_overrides, resolved_binary, stdin_is_pipe, script_snippets with sha256/mode/owner_uid/world_writable/is_symlink/untrusted_owner/truncated) and disagreed.
 
 CRITICAL RULES:

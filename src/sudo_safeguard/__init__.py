@@ -1,8 +1,8 @@
-"""sudo-guard: Isolated local calibrated security auditor for sudo."""
+"""sudo-safeguard: Isolated local calibrated security auditor for sudo."""
 
 from __future__ import annotations
 
-from sudo_guard.schema import (
+from sudo_safeguard.schema import (
     RESPONSE_SCHEMA,
     SCHEMA_VERSION,
     SYSTEM_PROMPT,
@@ -11,7 +11,7 @@ from sudo_guard.schema import (
     format_llm_user_msg,
 )
 
-__version__ = "1.1.0"
+__version__ = "0.1.1"
 
 __all__ = [
     "__version__",

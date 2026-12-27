@@ -12,12 +12,12 @@ from typing import Any
 
 import pytest
 
-from sudo_guard import cli
-from sudo_guard.audit_log import HashChainedAuditLog
-from sudo_guard.circuit_breaker import SessionCircuitBreaker
-from sudo_guard.daemon import SudoGuardDaemon
-from sudo_guard.router import ModernBertRouter
-from sudo_guard.self_protect import check_self_protection
+from sudo_safeguard import cli
+from sudo_safeguard.audit_log import HashChainedAuditLog
+from sudo_safeguard.circuit_breaker import SessionCircuitBreaker
+from sudo_safeguard.daemon import SudoGuardDaemon
+from sudo_safeguard.router import ModernBertRouter
+from sudo_safeguard.self_protect import check_self_protection
 from tests.conftest import make_request
 
 

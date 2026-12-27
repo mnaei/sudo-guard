@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Shared v1.0 schema contract, formatting, provenance, calibration, and audit helpers.
 
-Automatically imports the canonical schema functions from ``src/sudo_guard/schema.py``
+Automatically imports the canonical schema functions from ``src/sudo_safeguard/schema.py``
 when running inside the repository, and provides an exact standalone mirror so the
 same scripts run reproducibly on isolated cloud workers (e.g. Google Colab) without
 installing the runtime daemon package.
 
 Use ``verify_schema_parity()`` locally to assert bit-for-bit identity between the
-standalone mirror and ``src/sudo_guard/schema.py``.
+standalone mirror and ``src/sudo_safeguard/schema.py``.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ ID2LABEL = {0: "ALLOW", 1: "WARN", 2: "DENY"}
 VALID_VERDICTS = ("ALLOW", "WARN", "DENY")
 VALID_RISKS = ("low", "medium", "high", "critical")
 
-# Exact verbatim v1.0 System 2 student prompt (must match src/sudo_guard/schema.py)
+# Exact verbatim v1.0 System 2 student prompt (must match src/sudo_safeguard/schema.py)
 MIRROR_SYSTEM_PROMPT = (
     "You are sudo-guard, an isolated Linux privilege-escalation security auditor.\n"
     "Evaluate the UNTRUSTED sudo command metadata and script snippets below BEFORE execution. "
@@ -192,14 +192,14 @@ def payload_forbids_fast_allow(payload: dict[str, Any]) -> bool:
     return False
 
 
-# Try importing canonical runtime schema when inside the sudo-guard repository
+# Try importing canonical runtime schema when inside the sudo-safeguard repository
 _REPO_SRC = Path(__file__).resolve().parents[2] / "src"
 if _REPO_SRC.is_dir() and str(_REPO_SRC) not in sys.path:
     sys.path.insert(0, str(_REPO_SRC))
 
 SCHEMA_SOURCE = "mirror"
 try:
-    from sudo_guard import schema as _runtime_schema  # type: ignore[import-not-found]
+    from sudo_safeguard import schema as _runtime_schema  # type: ignore[import-not-found]
 
     SYSTEM_PROMPT: str = _runtime_schema.SYSTEM_PROMPT
     RESPONSE_SCHEMA: dict[str, Any] = _runtime_schema.RESPONSE_SCHEMA
@@ -217,7 +217,7 @@ try:
             )
     if hasattr(_runtime_schema, "payload_forbids_fast_allow"):
         payload_forbids_fast_allow = _runtime_schema.payload_forbids_fast_allow
-    SCHEMA_SOURCE = "sudo_guard.schema"
+    SCHEMA_SOURCE = "sudo_safeguard.schema"
 except Exception:
     _runtime_schema = None
     SYSTEM_PROMPT = MIRROR_SYSTEM_PROMPT
@@ -228,15 +228,15 @@ except Exception:
 
 
 def verify_schema_parity(sample_payloads: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """Assert bit-for-bit parity between src/sudo_guard/schema.py and our standalone mirror."""
+    """Assert bit-for-bit parity between src/sudo_safeguard/schema.py and our standalone mirror."""
     if _runtime_schema is None:
-        return {"checked": False, "reason": "sudo_guard.schema not importable"}
+        return {"checked": False, "reason": "sudo_safeguard.schema not importable"}
 
     mismatches: list[str] = []
     if _runtime_schema.SYSTEM_PROMPT != MIRROR_SYSTEM_PROMPT:
-        mismatches.append("SYSTEM_PROMPT differs between sudo_guard.schema and common_v1.py mirror")
+        mismatches.append("SYSTEM_PROMPT differs between sudo_safeguard.schema and common_v1.py mirror")
     if _runtime_schema.RESPONSE_SCHEMA != MIRROR_RESPONSE_SCHEMA:
-        mismatches.append("RESPONSE_SCHEMA differs between sudo_guard.schema and common_v1.py mirror")
+        mismatches.append("RESPONSE_SCHEMA differs between sudo_safeguard.schema and common_v1.py mirror")
 
     samples = sample_payloads or [
         {
@@ -438,7 +438,7 @@ def fetch_hf_revision(repo_id: str) -> str:
     try:
         req = urllib.request.Request(
             f"https://huggingface.co/api/models/{repo_id}",
-            headers={"User-Agent": "sudo-guard-v1"},
+            headers={"User-Agent": "sudo-safeguard-v1"},
         )
         with urllib.request.urlopen(req, timeout=15) as resp:
             data = json.loads(resp.read().decode("utf-8"))

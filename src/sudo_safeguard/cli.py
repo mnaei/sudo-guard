@@ -1,4 +1,4 @@
-"""sudo-guard-ctl - Status, audit log inspection/verification, explain, config check, and dry-run CLI."""
+"""sudo-safeguard-ctl - Status, audit log inspection/verification, explain, config check, and dry-run CLI."""
 
 from __future__ import annotations
 
@@ -12,10 +12,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-from sudo_guard.ast_guard import analyze_request_ast
-from sudo_guard.audit_log import verify_audit_log
-from sudo_guard.pam_helper import build_request_payload, query_daemon
-from sudo_guard.policy import (
+from sudo_safeguard.ast_guard import analyze_request_ast
+from sudo_safeguard.audit_log import verify_audit_log
+from sudo_safeguard.pam_helper import build_request_payload, query_daemon
+from sudo_safeguard.policy import (
     DEFAULT_LOG_PATH,
     DEFAULT_POLICY_PATH,
     DEFAULT_SOCKET_PATH,
@@ -25,8 +25,8 @@ from sudo_guard.policy import (
     validate_policy,
     verify_artifacts,
 )
-from sudo_guard.router import ModernBertRouter
-from sudo_guard.self_protect import check_self_protection
+from sudo_safeguard.router import ModernBertRouter
+from sudo_safeguard.self_protect import check_self_protection
 
 COLORS = {
     "ALLOW": "\033[32m",
@@ -69,7 +69,7 @@ def _current_username() -> str:
 
 def cmd_status(args: argparse.Namespace) -> int:
     log_path = Path(args.log)
-    subprocess.run(["systemctl", "status", "--no-pager", "-n", "5", "sudo-guard.service"], check=False)
+    subprocess.run(["systemctl", "status", "--no-pager", "-n", "5", "sudo-safeguard.service"], check=False)
     print("\n--- Recent decisions ---")
     if log_path.exists():
         lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-5:]
@@ -117,7 +117,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
     socket_path = Path(args.socket)
     if os.geteuid() != 0 and socket_path == DEFAULT_SOCKET_PATH:
         print(
-            f"Note: {socket_path} is root-only; run with `sudo sudo-guard-ctl eval ...`",
+            f"Note: {socket_path} is root-only; run with `sudo sudo-safeguard-ctl eval ...`",
             file=sys.stderr,
         )
         return 1
@@ -138,7 +138,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
         sudo_argv=sudo_argv,
         cwd=cwd,
         tty="",
-        ancestry=["sudo-guard-ctl(eval)"],
+        ancestry=["sudo-safeguard-ctl(eval)"],
         stdin_is_pipe=bool(args.stdin_pipe),
         dry_run=True,
     )
@@ -291,7 +291,7 @@ def cmd_explain(args: argparse.Namespace) -> int:
         sudo_argv=sudo_argv,
         cwd=cwd,
         tty="",
-        ancestry=["sudo-guard-ctl(explain)"],
+        ancestry=["sudo-safeguard-ctl(explain)"],
         stdin_is_pipe=bool(args.stdin_pipe),
         max_script_bytes=max_script_bytes,
         dry_run=True,
@@ -449,7 +449,7 @@ def cmd_reset_breaker(args: argparse.Namespace) -> int:
     socket_path = Path(args.socket)
     if os.geteuid() != 0 and socket_path == DEFAULT_SOCKET_PATH:
         print(
-            f"Note: {socket_path} is root-only; run with `sudo sudo-guard-ctl reset-breaker ...`",
+            f"Note: {socket_path} is root-only; run with `sudo sudo-safeguard-ctl reset-breaker ...`",
             file=sys.stderr,
         )
         return 1
@@ -469,19 +469,19 @@ def cmd_reset_breaker(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="sudo-guard-ctl", description="Monitor, explain, verify, and test sudo-guard")
+    p = argparse.ArgumentParser(prog="sudo-safeguard-ctl", description="Monitor, explain, verify, and test sudo-safeguard")
     sub = p.add_subparsers(dest="subcmd", required=True)
 
     p_status = sub.add_parser("status", help="Show service health and recent decisions")
     p_status.add_argument("--log", default=str(DEFAULT_LOG_PATH), help="Path to decisions.jsonl")
 
-    p_logs = sub.add_parser("logs", help="View sudo-guard audit log")
+    p_logs = sub.add_parser("logs", help="View sudo-safeguard audit log")
     p_logs.add_argument("-n", "--lines", type=int, default=20, help="Number of recent entries")
     p_logs.add_argument("-f", "--follow", action="store_true", help="Follow new entries")
     p_logs.add_argument("--log", default=str(DEFAULT_LOG_PATH), help="Path to decisions.jsonl")
 
-    p_eval = sub.add_parser("eval", help="Dry-run a command against sudo-guard daemon (requires root)")
-    p_eval.add_argument("--socket", default=str(DEFAULT_SOCKET_PATH), help="Path to guard.sock")
+    p_eval = sub.add_parser("eval", help="Dry-run a command against sudo-safeguard daemon (requires root)")
+    p_eval.add_argument("--socket", default=str(DEFAULT_SOCKET_PATH), help="Path to safeguard.sock")
     p_eval.add_argument("--cwd", default="", help="Override working directory for evaluation")
     p_eval.add_argument("--user", default="", help="Override calling username")
     p_eval.add_argument("--stdin-pipe", action="store_true", help="Simulate piped stdin")
@@ -489,7 +489,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_explain = sub.add_parser("explain", help="Explain Stage 0/0.5 AST parse, policy rules, and evaluation trace")
     p_explain.add_argument("--policy", default=str(DEFAULT_POLICY_PATH), help="Path to policy.json")
-    p_explain.add_argument("--socket", default=str(DEFAULT_SOCKET_PATH), help="Path to guard.sock")
+    p_explain.add_argument("--socket", default=str(DEFAULT_SOCKET_PATH), help="Path to safeguard.sock")
     p_explain.add_argument("--cwd", default="", help="Override working directory for evaluation")
     p_explain.add_argument("--user", default="", help="Override calling username")
     p_explain.add_argument("--stdin-pipe", action="store_true", help="Simulate piped stdin")
@@ -498,7 +498,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_explain.add_argument("command", nargs=argparse.REMAINDER, help="Command to explain")
 
     p_reset = sub.add_parser("reset-breaker", help="Reset session circuit breaker state on live daemon (requires root)")
-    p_reset.add_argument("--socket", default=str(DEFAULT_SOCKET_PATH), help="Path to guard.sock")
+    p_reset.add_argument("--socket", default=str(DEFAULT_SOCKET_PATH), help="Path to safeguard.sock")
     p_reset.add_argument("--user", default="", help="Reset sessions only for this username")
     p_reset.add_argument("--tty", default="", help="Reset sessions only for this TTY")
     p_reset.add_argument("--json", action="store_true", help="Emit JSON output")

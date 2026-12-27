@@ -12,8 +12,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from sudo_guard.policy import DEFAULT_LLAMA_BIN, DEFAULT_LLAMA_LIB, LOOPBACK_HOSTS, PolicyError
-from sudo_guard.schema import (
+from sudo_safeguard.policy import DEFAULT_LLAMA_BIN, DEFAULT_LLAMA_LIB, LOOPBACK_HOSTS, PolicyError
+from sudo_safeguard.schema import (
     RESPONSE_SCHEMA,
     SYSTEM_PROMPT,
     format_llm_user_msg,
@@ -58,7 +58,7 @@ class LlamaSupervisor:
         return f"http://{host}:{int(self.policy['llm_port'])}"
 
     def start(self) -> None:
-        if os.environ.get("SUDO_GUARD_EXTERNAL_LLM") == "1":
+        if os.environ.get("SUDO_SAFEGUARD_EXTERNAL_LLM") == "1":
             self.ready = True
             return
 
@@ -90,7 +90,7 @@ class LlamaSupervisor:
             "--reasoning-budget", "0",
             "--no-webui",
         ]
-        print(f"[sudo-guardd] starting isolated System 2 llama-server: {' '.join(cmd)}", flush=True)
+        print(f"[sudo-safeguardd] starting isolated System 2 llama-server: {' '.join(cmd)}", flush=True)
         self.proc = subprocess.Popen(
             cmd,
             env=env,
@@ -109,7 +109,7 @@ class LlamaSupervisor:
                 with self._opener.open(health_url, timeout=2) as resp:
                     if resp.status == 200:
                         self.ready = True
-                        print("[sudo-guardd] isolated System 2 llama-server is ready", flush=True)
+                        print("[sudo-safeguardd] isolated System 2 llama-server is ready", flush=True)
                         return
             except Exception:
                 pass

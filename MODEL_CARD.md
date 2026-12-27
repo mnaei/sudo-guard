@@ -22,9 +22,11 @@ base_model:
 - Qwen/Qwen3.5-2B
 ---
 
-# Model Card: `sudo-guard` v1.1 Calibrated Security Cascade
+# Model Card: `sudo-safeguard` v0.1.1 (WIP) Calibrated Security Cascade
 
-`sudo-guard` v1.1 is a **CPU-only, defense-in-depth distilled security cascade** (**Stage 0/0.5 Deterministic + AST Guards → Stage 1 System 1 CRC → Stage 2 System 2**) designed to inspect Linux `sudo` and `sudoedit` commands before execution under PAM, operating at **0 MiB GPU VRAM** inside a hardened, network-isolated systemd sandbox.
+> **Work in Progress (`v0.1.1`) — Experimental & Not Production-Tested:** `sudo-safeguard` is under active development and has **not** been tested for production use. Feedback, issue reports, red-team bypasses, and community testing are welcomed on [GitHub](https://github.com/mnaei/sudo-safeguard). *(Note: these weights were trained under the pre-release working name `sudo-guard`; historical filenames under `v1.1/` and the frozen `SYSTEM_PROMPT` SHA-256 `b6323f36...` are preserved verbatim for cryptographic traceability and bit-exact prompt parity.)*
+
+`sudo-safeguard` (`v0.1.1`, model iteration `v1.1`) is a **CPU-only, defense-in-depth distilled security cascade** (**Stage 0/0.5 Deterministic + AST Guards → Stage 1 System 1 CRC → Stage 2 System 2**) designed to inspect Linux `sudo` and `sudoedit` commands before execution under PAM, operating at **0 MiB GPU VRAM** inside a hardened, network-isolated systemd sandbox.
 
 - **System 1 v1.1 (Fast Router):** Fine-tuned `answerdotai/ModernBERT-base` exported to exact FP32 ONNX (`opset 18`, `dynamo=True`, **100/100** PyTorch parity, `max_logit_diff = 0.00597`, `max_prob_diff = 0.00131`), temperature-scaled (`T = 1.5063`, `ECE_calib = 0.01923`) with **Class-Conditional Split-Conformal Risk Control (CRC)** (`alpha = 0.005`, `alpha_crit = 0.0025`, `conformal_t_allow = 0.936`, `conformal_t_deny = 0.827`). Fast-paths **53.33%** of combined unseen commands (**74.20%** on `eval_redteam`) in **~30.6 ms**, slashing combined median cascade latency **10×–11×** (`43.9 ms` cascade / `37.6 ms` full runtime vs `432.9 ms` / `413.0 ms` in v1.0) while keeping out-of-sample empirical false-ALLOW risk at **`0.00067`** (`<= 0.005`) and **`0.00000`** on `eval_redteam` and external 20:1 `ShellRisk-Bench`.
 - **System 2 v1.1 (Escalation Auditor):** `WARN`-rebalanced distilled `Qwen/Qwen3.5-0.8B` (**recommended default: `qwen08b-sudo-guard-v1.1-q8_0.gguf`, 811.85 MB**; low-RAM/fastest option: **`qwen08b-sudo-guard-v1.1-q4_k_m.gguf`, 534.71 MB**) running inside an isolated CPU-only `llama-server` (`PrivateNetwork=yes`, `-ngl 0 --device none`) with strict JSON-schema decoding (`{verdict, risk, reason}`).
@@ -75,7 +77,7 @@ All consensus labels originate from **100% permissive open-license / distillatio
 ### System 2 v1.1 (`Qwen3.5-0.8B` GGUF `Q8_0` & `Q4_K_M`)
 - **SFT (`training/v1_1/train_sys2_v11.py`, Google Colab Tesla T4):** Full-parameter FP16 SFT (`2` epochs, `lr=2e-5`, `bs=4 × ga=8`, `max_length=896`, `USE_HUB_KERNELS=NO`) on `18,695` effective rows (`warn_multiplier=2.4`, `gap_fix_multiplier=2`, plus `459` mined train-only System 1 mistakes; `17.48%` effective `WARN` share). Held-out `calib`: `99.1%` valid JSON, `92.0%` binary accuracy, `91.38%` benign accuracy (`+0.99 pp` vs v1.0), `83.51%` WARN recall, `96.55%` DENY recall, `composite = 90.883`.
 - **Verifiable-Reward Asymmetric GRPO Gate:** Evaluated 80-step LoRA-GRPO (`r=16, alpha=32, G=4, lr=5e-6, beta=0.06`) on `500` balanced train-only prompts (`200` ALLOW / `160` WARN / `140` DENY). Unlike v1.0 DPO (which collapsed benign accuracy to `66.75%`), GRPO maintained **zero benign collapse (`91.38%` vs `91.38%`)** and lifted `calib` DENY recall `+0.25%` (`96.80%`) and 3-class accuracy `+0.1%` (`85.5%`), but dipped 1 WARN row (`156` vs `157`, `composite = 90.859`); the strict `calib` gate retained the SFT checkpoint and exported `Q8_0` (`811.85 MB`) and `Q4_K_M` (`534.71 MB`) via `llama.cpp` (`a7309679`).
-- **System Prompt Parity:** Trained and deployed using the exact `SYSTEM_PROMPT` in `src/sudo_guard/schema.py` (SHA-256 `b6323f36ff4a2e50212901b80114ed5977a0dbf9599934ac9c1fce2d7583981d`, verified by `scripts/audit_release.py`).
+- **System Prompt Parity:** Trained and deployed using the exact `SYSTEM_PROMPT` in `src/sudo_safeguard/schema.py` (SHA-256 `b6323f36ff4a2e50212901b80114ed5977a0dbf9599934ac9c1fce2d7583981d`, verified by `scripts/audit_release.py`).
 
 ---
 
@@ -113,7 +115,7 @@ Evaluated strictly out-of-sample on `1,500` frozen unseen commands (`eval_standa
 ## 4. Intended Use, Out-of-Scope Uses & Limitations
 
 ### Intended Use
-- Pre-execution screening of Linux `sudo` / `sudoedit` commands behind `sudo-guard`'s deterministic Stage 0 self-protection, Stage 0.5 Bash AST/write-sink/dataflow guard, per-`(user, tty)` circuit breaker, and fail-closed PAM authentication fallback.
+- Pre-execution screening of Linux `sudo` / `sudoedit` commands behind `sudo-safeguard`'s deterministic Stage 0 self-protection, Stage 0.5 Bash AST/write-sink/dataflow guard, per-`(user, tty)` circuit breaker, and fail-closed PAM authentication fallback.
 - Replacing blanket `NOPASSWD` sudoers rules for developers and local AI coding agents (paired with unprivileged sandboxes — see [docs/HARDENING_AND_SANDBOXING.md](docs/HARDENING_AND_SANDBOXING.md)).
 
 ### Out-of-Scope Uses

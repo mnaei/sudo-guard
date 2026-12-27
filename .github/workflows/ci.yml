@@ -35,7 +35,7 @@ jobs:
         run: pytest tests/ -v
 
       - name: Validate example policy configuration
-        run: sudo-guard-ctl check-config --policy policy.example.json
+        run: sudo-safeguard-ctl check-config --policy policy.example.json
 
       - name: Run code-only open-source release & license audit
         run: python scripts/audit_release.py --mode code-only

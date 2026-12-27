@@ -1,1 +1,1 @@
-"""Test suite for sudo-guard v1.0."""
+"""Test suite for sudo-safeguard v1.0."""

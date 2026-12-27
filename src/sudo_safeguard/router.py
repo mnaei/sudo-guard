@@ -12,7 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from sudo_guard.schema import CLASSIFIER_SNIPPET_CHARS, format_classifier_text
+from sudo_safeguard.schema import CLASSIFIER_SNIPPET_CHARS, format_classifier_text
 
 # Force CPU-only execution before loading ONNX Runtime
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
@@ -163,7 +163,7 @@ class ModernBertRouter:
 
     def start(self) -> None:
         if not self.policy.get("sys1_enabled", True):
-            print("[sudo-guardd] System 1 ModernBERT disabled by policy", flush=True)
+            print("[sudo-safeguardd] System 1 ModernBERT disabled by policy", flush=True)
             return
 
         if self._infer_override is not None:
@@ -237,7 +237,7 @@ class ModernBertRouter:
             self.ready = True
             alpha_str = f", alpha={self.conformal_alpha}" if self.conformal_alpha is not None else ""
             print(
-                f"[sudo-guardd] System 1 ModernBERT ONNX ready "
+                f"[sudo-safeguardd] System 1 ModernBERT ONNX ready "
                 f"(file={self.model_file}, method={self.calibration_method}{alpha_str}, "
                 f"T={self.temperature:.4f}, t_allow={self.t_allow}, t_deny={self.t_deny}, warmup={warm_ms:.1f}ms)",
                 flush=True,
@@ -305,7 +305,7 @@ class ModernBertRouter:
             return None, info
         except Exception as exc:
             print(
-                f"[sudo-guardd] System 1 inference error ({exc}); escalating to System 2",
+                f"[sudo-safeguardd] System 1 inference error ({exc}); escalating to System 2",
                 file=sys.stderr,
                 flush=True,
             )

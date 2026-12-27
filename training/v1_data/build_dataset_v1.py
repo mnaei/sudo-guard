@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Phase 1 (v1.0): Build the clean, openly licensed, zero-PII, strictly leak-free
-sudo-guard v1.0 dataset (~19,000–22,000 deduplicated rows across 4 splits):
+sudo-safeguard v1.0 dataset (~19,000–22,000 deduplicated rows across 4 splits):
   - train_raw.jsonl          (~16,500–19,500)
   - calib_raw.jsonl          (1,000)
   - eval_standard_raw.jsonl  (1,000; includes 30 scrubbed orig_bench30)

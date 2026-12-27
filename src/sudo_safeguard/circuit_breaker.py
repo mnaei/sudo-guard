@@ -1,4 +1,4 @@
-"""Thread-safe per-(user, tty) session circuit breaker for sudo-guard v1.1.
+"""Thread-safe per-(user, tty) session circuit breaker for sudo-safeguard v1.1.
 
 Prevents brute-force probing or rapid repeated privilege-escalation attempts
 by temporarily suspending auto-approval for a (user, tty) session after repeated

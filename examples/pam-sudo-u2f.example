@@ -1,10 +1,10 @@
 # ==============================================================================
-# sudo-guard v1.1 Opt-In Hardening Example: /etc/pam.d/sudo with FIDO2 (pam_u2f)
+# sudo-safeguard v1.1 Opt-In Hardening Example: /etc/pam.d/sudo with FIDO2 (pam_u2f)
 # or Out-of-Band Headless Approval (WebAuthn / ntfy) Fallback
 # ==============================================================================
 #
 # HOW STACKING WORKS:
-#   1. sudo-guard evaluates every `sudo` / `sudoedit` command first:
+#   1. sudo-safeguard evaluates every `sudo` / `sudoedit` command first:
 #      - ALLOW (in enforce mode) -> exits 0 -> PAM `sufficient` succeeds
 #        immediately with zero user friction.
 #      - WARN / DENY / circuit breaker / shadow / error -> exits 1 -> PAM falls
@@ -47,8 +47,8 @@
 session    required   pam_env.so readenv=1 user_readenv=0
 session    required   pam_env.so readenv=1 envfile=/etc/default/locale user_readenv=0
 
-# 2. Primary gate: sudo-guard local CPU-only Stage 0/0.5 -> CRC Sys1 -> Sys2 cascade
-auth       sufficient pam_exec.so quiet /opt/sudo-guard/pam_sudo_guard_helper.py
+# 2. Primary gate: sudo-safeguard local CPU-only Stage 0/0.5 -> CRC Sys1 -> Sys2 cascade
+auth       sufficient pam_exec.so quiet /opt/sudo-safeguard/pam_sudo_safeguard_helper.py
 
 # 3A. Local workstation fallback: FIDO2 hardware touch + PIN/biometric verification
 #     (Do NOT add `nouserok` when using `sufficient`!)

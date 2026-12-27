@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# End-to-end reproducible sudo-guard v1.0 distillation, training, and CPU evaluation script.
+# End-to-end reproducible sudo-safeguard v1.0 distillation, training, and CPU evaluation script.
 #
 # Prerequisites:
 #   - v1.0 dataset built under .download/v1_data/all_raw_v1.jsonl
 #   - Colab CLI authenticated (`colab sessions`), or run the Colab steps on any CUDA GPU
-#   - Local CPU inference runtime: llama-server (/opt/sudo-guard/bin/llama-server or LLAMA_BIN)
+#   - Local CPU inference runtime: llama-server (/opt/sudo-safeguard/bin/llama-server or LLAMA_BIN)
 #     and Python venv with onnxruntime + tokenizers==0.21.4 + numpy
 #
 # Usage:
@@ -18,14 +18,14 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 V1_TRAIN_DIR="${REPO_ROOT}/training/v1_train"
-DATA_DIR="${SUDO_GUARD_DATA_DIR:-${REPO_ROOT}/.download/v1_data}"
-MODELS_DIR="${SUDO_GUARD_MODELS_DIR:-${REPO_ROOT}/.download/v1_models}"
-EVAL_PYTHON="${SUDO_GUARD_EVAL_PYTHON:-/opt/sudo-guard/.venv/bin/python}"
-LLAMA_BIN="${SUDO_GUARD_LLAMA_BIN:-/opt/sudo-guard/bin/llama-server}"
-LLAMA_LIB_DIR="${SUDO_GUARD_LLAMA_LIB_DIR:-/opt/sudo-guard/bin}"
-SEED="${SUDO_GUARD_SEED:-42}"
-SYS2_MODELS="${SUDO_GUARD_SYS2_MODELS:-Qwen/Qwen3.5-0.8B,Qwen/Qwen3.5-2B}"
-TIER="${SUDO_GUARD_TIER:-auto}"
+DATA_DIR="${SUDO_SAFEGUARD_DATA_DIR:-${REPO_ROOT}/.download/v1_data}"
+MODELS_DIR="${SUDO_SAFEGUARD_MODELS_DIR:-${REPO_ROOT}/.download/v1_models}"
+EVAL_PYTHON="${SUDO_SAFEGUARD_EVAL_PYTHON:-/opt/sudo-safeguard/.venv/bin/python}"
+LLAMA_BIN="${SUDO_SAFEGUARD_LLAMA_BIN:-/opt/sudo-safeguard/bin/llama-server}"
+LLAMA_LIB_DIR="${SUDO_SAFEGUARD_LLAMA_LIB_DIR:-/opt/sudo-safeguard/bin}"
+SEED="${SUDO_SAFEGUARD_SEED:-42}"
+SYS2_MODELS="${SUDO_SAFEGUARD_SYS2_MODELS:-Qwen/Qwen3.5-0.8B,Qwen/Qwen3.5-2B}"
+TIER="${SUDO_SAFEGUARD_TIER:-auto}"
 
 if [[ ! -x "${EVAL_PYTHON}" ]]; then
   EVAL_PYTHON="$(command -v python3)"
@@ -45,11 +45,11 @@ case "${cmd}" in
     echo "[reproduce] Running 3-teacher Apache-2.0/MIT distillation (tier=${TIER})..."
     test -f "${DATA_DIR}/all_raw_v1.jsonl"
     EXTRA_DISTILL_ARGS=()
-    if [[ -n "${SUDO_GUARD_CUDA_LLAMA_BIN:-}" ]]; then
-      EXTRA_DISTILL_ARGS+=(--llama-server "${SUDO_GUARD_CUDA_LLAMA_BIN}")
+    if [[ -n "${SUDO_SAFEGUARD_CUDA_LLAMA_BIN:-}" ]]; then
+      EXTRA_DISTILL_ARGS+=(--llama-server "${SUDO_SAFEGUARD_CUDA_LLAMA_BIN}")
     fi
-    if [[ -n "${SUDO_GUARD_MODEL_CACHE_DIR:-}" ]]; then
-      EXTRA_DISTILL_ARGS+=(--model-dir "${SUDO_GUARD_MODEL_CACHE_DIR}")
+    if [[ -n "${SUDO_SAFEGUARD_MODEL_CACHE_DIR:-}" ]]; then
+      EXTRA_DISTILL_ARGS+=(--model-dir "${SUDO_SAFEGUARD_MODEL_CACHE_DIR}")
     fi
     nice -n 10 python3 "${V1_TRAIN_DIR}/distill_teachers_v1.py" \
       --input "${DATA_DIR}/all_raw_v1.jsonl" \
@@ -113,15 +113,15 @@ Stages:
   audit [mode]   Run scripts/audit_release.py (mode: full | code-only)
 
 Environment overrides:
-  SUDO_GUARD_DATA_DIR         Default: .download/v1_data
-  SUDO_GUARD_MODELS_DIR       Default: .download/v1_models
-  SUDO_GUARD_EVAL_PYTHON      Default: /opt/sudo-guard/.venv/bin/python
-  SUDO_GUARD_LLAMA_BIN        Default: /opt/sudo-guard/bin/llama-server (CPU eval)
-  SUDO_GUARD_CUDA_LLAMA_BIN   Optional preinstalled CUDA llama-server for local GPU distillation
-  SUDO_GUARD_MODEL_CACHE_DIR  Optional GGUF cache directory for distillation
-  SUDO_GUARD_SYS2_MODELS      Default: Qwen/Qwen3.5-0.8B,Qwen/Qwen3.5-2B
-  SUDO_GUARD_SEED             Default: 42
-  SUDO_GUARD_TIER             Default: auto (t4 | l4 | 32gb | a100)
+  SUDO_SAFEGUARD_DATA_DIR         Default: .download/v1_data
+  SUDO_SAFEGUARD_MODELS_DIR       Default: .download/v1_models
+  SUDO_SAFEGUARD_EVAL_PYTHON      Default: /opt/sudo-safeguard/.venv/bin/python
+  SUDO_SAFEGUARD_LLAMA_BIN        Default: /opt/sudo-safeguard/bin/llama-server (CPU eval)
+  SUDO_SAFEGUARD_CUDA_LLAMA_BIN   Optional preinstalled CUDA llama-server for local GPU distillation
+  SUDO_SAFEGUARD_MODEL_CACHE_DIR  Optional GGUF cache directory for distillation
+  SUDO_SAFEGUARD_SYS2_MODELS      Default: Qwen/Qwen3.5-0.8B,Qwen/Qwen3.5-2B
+  SUDO_SAFEGUARD_SEED             Default: 42
+  SUDO_SAFEGUARD_TIER             Default: auto (t4 | l4 | 32gb | a100)
   CUDA_DEVICE_ORDER / CUDA_VISIBLE_DEVICES  Set when selecting a specific local GPU
 EOF
     ;;

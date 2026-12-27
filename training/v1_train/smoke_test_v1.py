@@ -2,7 +2,7 @@
 """Fast offline unit & smoke test suite for training/v1_train/.
 
 Verifies without GPU or network access:
-  1. Bit-for-bit parity between standalone mirror in common_v1.py and src/sudo_guard/schema.py
+  1. Bit-for-bit parity between standalone mirror in common_v1.py and src/sudo_safeguard/schema.py
      + router.py across adversarial edge cases (newlines, NUL bytes, backslashes, >1500-char
      comment-padded scripts, symlinks, world-writable scripts, sudoedit, stdin_is_pipe).
   2. Teacher teacher-tier license purity (100% approved SPDX: Apache-2.0 / MIT).
@@ -31,8 +31,8 @@ sys.path.insert(0, str(V1_TRAIN_DIR))
 import common_v1  # noqa: E402
 import distill_teachers_v1  # noqa: E402
 import eval_v1  # noqa: E402
-from sudo_guard import router as rt_router  # noqa: E402
-from sudo_guard import schema as rt_schema  # noqa: E402
+from sudo_safeguard import router as rt_router  # noqa: E402
+from sudo_safeguard import schema as rt_schema  # noqa: E402
 
 APPROVED_SPDX = {"Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "CC-BY-4.0", "CC0-1.0"}
 
@@ -261,7 +261,7 @@ def test_cascade_eval_and_html_report() -> None:
         }
         eval_v1.render_html_report(mock_summary, html_out)
         txt = html_out.read_text(encoding="utf-8")
-        assert "sudo-guard v1.0" in txt and "env_hijack" in txt
+        assert "sudo-safeguard v1.0" in txt and "env_hijack" in txt
     print("[PASS] 4/6 Cascade routing, unsafe-snippet fast-ALLOW guard, Stage 0 sim & HTML report verified")
 
 

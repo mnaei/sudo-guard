@@ -1,4 +1,4 @@
-# sudo-guard v1.1.0 runtime artifact SHA-256 manifest
+# sudo-safeguard v1.1.0 runtime artifact SHA-256 manifest
 # Exact cryptographic digests pinned to v1.1.0 release weights (matching manifests/artifacts.sha256)
 6f23883ef4a7e9d24e8633e0ae4f96a7455fd3739ed540d1f6e7d9d06a6a2881  modernbert/model.onnx
 6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30  modernbert/tokenizer.json

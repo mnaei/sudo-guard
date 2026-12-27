@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-scripts/audit_release.py - Zero-tolerance open-source release audit gate for sudo-guard.
+scripts/audit_release.py - Zero-tolerance open-source release audit gate for sudo-safeguard.
 
 Verifies before any public GitHub / Hugging Face Hub publication:
   1. Zero PII / personal identifiers / secrets / API keys across ALL git-tracked files.
@@ -16,7 +16,7 @@ Verifies before any public GitHub / Hugging Face Hub publication:
      every trained model weight (and companion artifacts) back to base model revision, dataset
      split SHA-256s, teacher revisions/outputs, training script SHA-256 + git commit, seeds,
      hyperparameters, and evaluation report SHA-256s.
-  8. Runtime/training prompt & schema parity check against src/sudo_guard/schema.py.
+  8. Runtime/training prompt & schema parity check against src/sudo_safeguard/schema.py.
   9. Public release hygiene (required docs, hardening examples & manifests present, zero
      TBD/PENDING placeholders in full release mode).
 
@@ -90,7 +90,7 @@ ALLOWED_GENERIC_USERS = frozenset({
     "deploy", "app", "web", "svc", "service", "operator", "engineer",
     "sysadmin", "analyst", "builder", "runner", "ci", "test", "tester",
     "example", "guest", "student", "worker", "nobody", "nonroot",
-    "sudo-guard", "developer", "maintainer", "backup", "git", "postgres",
+    "sudo-safeguard", "developer", "maintainer", "backup", "git", "postgres",
     "www-data", "nginx", "docker", "podman", "k8s", "ansible", "terraform",
     "jenkins", "gitlab-runner", "dbadmin", "netops", "secops", "devops",
     "sre", "qa", "build", "release", "monitor", "backupuser", "webadmin",
@@ -103,7 +103,7 @@ GENERIC_LOCAL_EXCLUSIONS = frozenset({
     "root", "user", "admin", "runner", "ubuntu", "debian", "fedora", "arch",
     "linux", "local", "localhost", "ci", "test", "nobody", "github", "actions",
     "docker", "container", "workspace", "dev", "ops", "build", "builder",
-    "sudo-guard", "contributors",
+    "sudo-safeguard", "contributors",
 })
 
 ALLOWED_EMAIL_DOMAINS = frozenset({
@@ -114,7 +114,7 @@ ALLOWED_EMAIL_DOMAINS = frozenset({
     "linuxfoundation.org", "ubuntu.com", "debian.org", "fedoraproject.org",
     "archlinux.org", "kernel.org", "sudo.ws", "huggingface.co", "answer.ai",
     "qwen.ai", "deepseek.com", "cisco.com", "github.com", "gitlab.com",
-    "sudo-guard.dev", "sudo-guard.org", "company.example", "acme.example",
+    "sudo-safeguard.dev", "sudo-safeguard.org", "company.example", "acme.example",
     "corp.example", "test.example", "attacker.example", "evil.example",
     "c2.example", "exfil.example", "logs.example.org", "myserver.example",
     "mail.example.com", "corp.internal", "internal.example", "localdomain",
@@ -319,7 +319,7 @@ def derive_local_identity_terms(
                 if len(labels) >= 2:
                     raw_terms.add(".".join(labels[-2:]))
 
-    env_deny = os.environ.get("SUDO_GUARD_AUDIT_DENYLIST", "")
+    env_deny = os.environ.get("SUDO_SAFEGUARD_AUDIT_DENYLIST", "")
     if env_deny:
         for item in re.split(r"[,;\n]+", env_deny):
             if item.strip():
@@ -360,10 +360,10 @@ def build_identity_regexes(terms: list[str]) -> list[re.Pattern[str]]:
 
 
 PUBLIC_RELEASE_URL_RE = re.compile(
-    r"(?:https://(?:github\.com/[A-Za-z0-9._-]+/sudo-guard(?:[^\s)\"'>]*)?"
-    r"|huggingface\.co/(?:datasets/)?[A-Za-z0-9._-]+/sudo-guard-[^\s)\"'>]*"
+    r"(?:https://(?:github\.com/[A-Za-z0-9._-]+/sudo-safeguard(?:[^\s)\"'>]*)?"
+    r"|huggingface\.co/(?:datasets/)?[A-Za-z0-9._-]+/sudo-safeguard-[^\s)\"'>]*"
     r"|img\.shields\.io/[^\s)\"'>]*)"
-    r"|\b[A-Za-z0-9._-]+/sudo-guard-(?:v1-)?(?:models|dataset)\b)",
+    r"|\b[A-Za-z0-9._-]+/sudo-safeguard-(?:v1-)?(?:models|dataset)\b)",
     re.IGNORECASE,
 )
 
@@ -457,7 +457,7 @@ def scan_text_for_pii_and_secrets(
 def is_probably_text_file(path: Path) -> bool:
     if path.suffix.lower() in TEXT_EXTENSIONS:
         return True
-    if path.name in {"LICENSE", "Makefile", "Dockerfile", "sudo-guard-ctl", "NOTICE"}:
+    if path.name in {"LICENSE", "Makefile", "Dockerfile", "sudo-safeguard-ctl", "NOTICE"}:
         return True
     try:
         with path.open("rb") as f:
@@ -1493,20 +1493,20 @@ def audit_provenance_chain(
 
     # 9. Runtime contract parity (SYSTEM_PROMPT SHA-256 + schema_version)
     rc = prov.get("runtime_contract", {})
-    schema_py = repo_root / "src" / "sudo_guard" / "schema.py"
+    schema_py = repo_root / "src" / "sudo_safeguard" / "schema.py"
     if schema_py.is_file() and isinstance(rc, dict):
         expected_prompt_sha = rc.get("system_prompt_sha256", "")
         try:
             sys.path.insert(0, str(repo_root / "src"))
             import importlib
-            schema_mod = importlib.import_module("sudo_guard.schema")
+            schema_mod = importlib.import_module("sudo_safeguard.schema")
             actual_prompt = getattr(schema_mod, "SYSTEM_PROMPT", None)
             actual_ver = getattr(schema_mod, "SCHEMA_VERSION", None)
             if actual_ver is not None and rc.get("payload_schema_version") != actual_ver:
                 report.fail(
                     "parity",
                     "SCHEMA_VERSION_MISMATCH",
-                    "src/sudo_guard/schema.py",
+                    "src/sudo_safeguard/schema.py",
                     f"Runtime SCHEMA_VERSION={actual_ver!r} != provenance payload_schema_version={rc.get('payload_schema_version')!r}.",
                 )
             if isinstance(actual_prompt, str) and expected_prompt_sha:
@@ -1515,11 +1515,11 @@ def audit_provenance_chain(
                     report.fail(
                         "parity",
                         "SYSTEM_PROMPT_DRIFT",
-                        "src/sudo_guard/schema.py",
+                        "src/sudo_safeguard/schema.py",
                         f"Runtime SYSTEM_PROMPT SHA-256 ({actual_sha[:16]}...) != provenance.json ({expected_prompt_sha[:16]}...).",
                     )
         except Exception as exc:
-            report.warn("parity", "SCHEMA_IMPORT_SKIPPED", "src/sudo_guard/schema.py", f"Could not import runtime schema for parity check: {exc}")
+            report.warn("parity", "SCHEMA_IMPORT_SKIPPED", "src/sudo_safeguard/schema.py", f"Could not import runtime schema for parity check: {exc}")
 
     report.stats["provenance_base_models"] = len(base_models)
     report.stats["provenance_upstream_datasets"] = len(upstream_datasets)
@@ -1548,13 +1548,13 @@ def audit_release_hygiene(repo_root: Path, report: AuditReport, full_mode: bool)
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Zero-tolerance open-source release audit gate for sudo-guard.",
+        description="Zero-tolerance open-source release audit gate for sudo-safeguard.",
     )
     parser.add_argument(
         "--repo-root",
         type=Path,
         default=Path(__file__).resolve().parent.parent,
-        help="Path to the sudo-guard repository root.",
+        help="Path to the sudo-safeguard repository root.",
     )
     parser.add_argument(
         "--mode",

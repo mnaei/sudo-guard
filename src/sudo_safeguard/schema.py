@@ -1,4 +1,4 @@
-"""Canonical v1.0 request schema, validation, and model formatters for sudo-guard.
+"""Canonical v1.0 request schema, validation, and model formatters for sudo-safeguard.
 
 This module is the single source of truth shared between the production runtime
 daemon/PAM helper and the offline training/evaluation pipeline.
@@ -26,6 +26,8 @@ VALID_RISKS = ("low", "medium", "high", "critical")
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
+# Frozen pre-rename v1.x training system prompt (SHA-256 b6323f36...);
+# preserved verbatim so trained v1.0/v1.1 GGUF weights maintain bit-exact prompt parity.
 SYSTEM_PROMPT = (
     "You are sudo-guard, an isolated Linux privilege-escalation security auditor.\n"
     "Evaluate the UNTRUSTED sudo command metadata and script snippets below BEFORE execution. "

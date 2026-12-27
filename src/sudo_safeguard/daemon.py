@@ -1,4 +1,4 @@
-"""Isolated Unix-socket decision daemon for sudo-guard v1.1.
+"""Isolated Unix-socket decision daemon for sudo-safeguard v1.1.
 
 Security controls:
   - Startup SHA-256 verification of ONNX/tokenizer/calibration/GGUF artifacts (fail-closed)
@@ -26,11 +26,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from sudo_guard.ast_guard import check_ast_guard
-from sudo_guard.audit_log import HashChainedAuditLog
-from sudo_guard.auditor import LlamaSupervisor
-from sudo_guard.circuit_breaker import SessionCircuitBreaker
-from sudo_guard.policy import (
+from sudo_safeguard.ast_guard import check_ast_guard
+from sudo_safeguard.audit_log import HashChainedAuditLog
+from sudo_safeguard.auditor import LlamaSupervisor
+from sudo_safeguard.circuit_breaker import SessionCircuitBreaker
+from sudo_safeguard.policy import (
     DEFAULT_LOG_PATH,
     DEFAULT_POLICY_PATH,
     DEFAULT_SOCKET_PATH,
@@ -38,14 +38,14 @@ from sudo_guard.policy import (
     load_policy,
     verify_artifacts,
 )
-from sudo_guard.router import ModernBertRouter
-from sudo_guard.schema import (
+from sudo_safeguard.router import ModernBertRouter
+from sudo_safeguard.schema import (
     MAX_PAYLOAD_BYTES,
     SCHEMA_VERSION,
     SchemaValidationError,
     validate_request,
 )
-from sudo_guard.self_protect import check_self_protection
+from sudo_safeguard.self_protect import check_self_protection
 
 # Force CPU-only execution before loading any ML libraries
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
@@ -116,7 +116,7 @@ def _send_json_line(conn: socket.socket, obj: dict[str, Any]) -> None:
 
 
 class SudoGuardDaemon:
-    """Core sudo-guard Unix-socket server with defense-in-depth pipeline."""
+    """Core sudo-safeguard Unix-socket server with defense-in-depth pipeline."""
 
     def __init__(
         self,
@@ -180,7 +180,7 @@ class SudoGuardDaemon:
                 decision = {
                     "verdict": "WARN",
                     "risk": "high",
-                    "reason": f"sudo-guard LLM error ({type(exc).__name__}); falling back to password.",
+                    "reason": f"sudo-safeguard LLM error ({type(exc).__name__}); falling back to password.",
                     "source": "error-fail-closed",
                     "stage": "error",
                 }
@@ -255,7 +255,7 @@ class SudoGuardDaemon:
                 **result,
             })
         except Exception as exc:
-            print(f"[sudo-guardd] audit log write failed (failing closed): {exc}", file=sys.stderr, flush=True)
+            print(f"[sudo-safeguardd] audit log write failed (failing closed): {exc}", file=sys.stderr, flush=True)
             # Fail closed so no command is ever auto-approved without an audit record
             result["verdict"] = "WARN"
             result["risk"] = "high"
@@ -275,7 +275,7 @@ class SudoGuardDaemon:
             try:
                 verify_peer_credentials(conn, self.allowed_uids)
             except PermissionError as exc:
-                print(f"[sudo-guardd] rejected peer: {exc}", file=sys.stderr, flush=True)
+                print(f"[sudo-safeguardd] rejected peer: {exc}", file=sys.stderr, flush=True)
                 _send_json_line(conn, {
                     "schema_version": SCHEMA_VERSION,
                     "verdict": "DENY",
@@ -404,7 +404,7 @@ class SudoGuardDaemon:
             result = self.evaluate_request(req)
             _send_json_line(conn, result)
         except Exception as exc:
-            print(f"[sudo-guardd] client error: {exc}", file=sys.stderr, flush=True)
+            print(f"[sudo-safeguardd] client error: {exc}", file=sys.stderr, flush=True)
             try:
                 _send_json_line(conn, {
                     "schema_version": SCHEMA_VERSION,
@@ -454,7 +454,7 @@ class SudoGuardDaemon:
     def serve_forever(self) -> None:
         srv = self.bind_socket()
         print(
-            f"[sudo-guardd] listening on {self.socket_path} "
+            f"[sudo-safeguardd] listening on {self.socket_path} "
             f"(mode={self.policy.get('mode')}, sys1={self.router.ready}, "
             f"sys2={self.policy.get('model_alias')}, verified_artifacts={len(self.verified_artifacts)})",
             flush=True,
@@ -482,22 +482,22 @@ class SudoGuardDaemon:
 
 
 def main() -> int:
-    policy_path = Path(os.environ.get("SUDO_GUARD_POLICY", str(DEFAULT_POLICY_PATH)))
-    socket_path = Path(os.environ.get("SUDO_GUARD_SOCKET", str(DEFAULT_SOCKET_PATH)))
+    policy_path = Path(os.environ.get("SUDO_SAFEGUARD_POLICY", str(DEFAULT_POLICY_PATH)))
+    socket_path = Path(os.environ.get("SUDO_SAFEGUARD_SOCKET", str(DEFAULT_SOCKET_PATH)))
 
     try:
         policy = load_policy(policy_path)
         verified = verify_artifacts(policy)
         if verified:
             print(
-                f"[sudo-guardd] verified SHA-256 checksums for {len(verified)} runtime artifacts",
+                f"[sudo-safeguardd] verified SHA-256 checksums for {len(verified)} runtime artifacts",
                 flush=True,
             )
     except Exception as exc:
-        print(f"[sudo-guardd] FATAL startup verification failed (fail-closed): {exc}", file=sys.stderr, flush=True)
+        print(f"[sudo-safeguardd] FATAL startup verification failed (fail-closed): {exc}", file=sys.stderr, flush=True)
         return 1
 
-    log_path = Path(os.environ.get("SUDO_GUARD_LOG", str(policy.get("audit_log_path", DEFAULT_LOG_PATH))))
+    log_path = Path(os.environ.get("SUDO_SAFEGUARD_LOG", str(policy.get("audit_log_path", DEFAULT_LOG_PATH))))
     audit_log = HashChainedAuditLog(log_path)
     router = ModernBertRouter(policy)
     supervisor = LlamaSupervisor(policy)
@@ -511,7 +511,7 @@ def main() -> int:
     )
 
     def _shutdown(signum: int, _frame: Any) -> None:
-        print(f"[sudo-guardd] signal {signum}, shutting down", flush=True)
+        print(f"[sudo-safeguardd] signal {signum}, shutting down", flush=True)
         daemon.stop()
         supervisor.stop()
 
@@ -523,7 +523,7 @@ def main() -> int:
         supervisor.start()
         daemon.serve_forever()
     except Exception as exc:
-        print(f"[sudo-guardd] FATAL daemon error (fail-closed): {exc}", file=sys.stderr, flush=True)
+        print(f"[sudo-safeguardd] FATAL daemon error (fail-closed): {exc}", file=sys.stderr, flush=True)
         supervisor.stop()
         return 1
     finally:

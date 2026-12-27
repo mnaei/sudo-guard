@@ -1,6 +1,6 @@
-# Reproducibility Guide (`sudo-guard` v1.1)
+# Reproducibility Guide (`sudo-safeguard` v1.1)
 
-This guide documents how to reproduce every artifact in `sudo-guard` v1.0 and v1.1 from scratch — dataset construction, open-license teacher distillation, tie-breaking, v1.1 training augmentation, System 1 (FP32 ONNX + Split-Conformal Risk Control + static INT8 parity check) & System 2 (`Qwen3.5-0.8B` GGUF) training, CPU-only evaluation (internal + external 20:1 imbalanced `ShellRisk-Bench`), and automated release auditing.
+This guide documents how to reproduce every artifact in `sudo-safeguard` v1.0 and v1.1 from scratch — dataset construction, open-license teacher distillation, tie-breaking, v1.1 training augmentation, System 1 (FP32 ONNX + Split-Conformal Risk Control + static INT8 parity check) & System 2 (`Qwen3.5-0.8B` GGUF) training, CPU-only evaluation (internal + external 20:1 imbalanced `ShellRisk-Bench`), and automated release auditing.
 
 ---
 
@@ -15,8 +15,8 @@ This guide documents how to reproduce every artifact in `sudo-guard` v1.0 and v1
 ### Core Runtime & Test Setup
 
 ```bash
-git clone <repo-url> sudo-guard
-cd sudo-guard
+git clone <repo-url> sudo-safeguard
+cd sudo-safeguard
 uv venv
 uv pip install -e ".[dev,sys1]"
 pytest tests/ -v
@@ -96,7 +96,7 @@ python3 training/v1_1/train_sys1_v11.py \
 ```
 
 Key v1.1 invariants:
-1. **Runtime/Training Parity:** Imports `SYSTEM_PROMPT`, `canonical_payload_view()`, and `format_classifier_text()` directly from `src/sudo_guard/schema.py` (`schema_version: 1`).
+1. **Runtime/Training Parity:** Imports `SYSTEM_PROMPT`, `canonical_payload_view()`, and `format_classifier_text()` directly from `src/sudo_safeguard/schema.py` (`schema_version: 1`).
 2. **Split-Conformal Risk Control (CRC):** Fits temperature scaling and distribution-free finite-sample thresholds (`conformal_t_allow`, `conformal_t_deny` at `conformal_alpha = 0.005`) strictly on the 1,000-row `calib_consensus_v1.jsonl`, emitting full CRC bounds (`calibration_method`, `conformal_alpha`, `conformal_t_allow`, `conformal_t_deny`, `empirical_risk_bound`, `temperature`, `ece`) into `calibration.json`.
 3. **ONNX Export & Static `S8S8` QDQ INT8 Parity Gate:** Exports `model.onnx` via `torch.onnx.export(..., dynamo=True, opset_version=18)` with `attn_implementation="eager"` and verifies 100/100 PyTorch parity. Evaluates Static `S8S8` QDQ INT8 (`quantize_static` with `calib` activations, per-channel symmetric weights, excluding the classifier head) and records exact parity measurements in `training_manifest_v11.json` (shipping `model.int8.onnx` only if parity `>= 99.5%` and `max_prob_diff < 0.02`).
 4. **Tokenizer Pin:** Local runtime pins `tokenizers==0.21.4` with `tok.enable_truncation(max_length=512)`.

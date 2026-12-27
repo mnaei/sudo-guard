@@ -3,14 +3,14 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "sudo-guard"
-version = "1.1.0"
+name = "sudo-safeguard"
+version = "0.1.1"
 description = "Isolated local calibrated two-stage security auditor for Linux sudo via PAM"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
 authors = [
-  { name = "sudo-guard contributors" },
+  { name = "sudo-safeguard contributors" },
 ]
 keywords = ["linux", "sudo", "pam", "security", "audit", "onnx", "llm"]
 classifiers = [
@@ -44,9 +44,9 @@ dev = [
 ]
 
 [project.scripts]
-sudo-guardd = "sudo_guard.daemon:main"
-sudo-guard-pam-helper = "sudo_guard.pam_helper:main"
-sudo-guard-ctl = "sudo_guard.cli:main"
+sudo-safeguardd = "sudo_safeguard.daemon:main"
+sudo-safeguard-pam-helper = "sudo_safeguard.pam_helper:main"
+sudo-safeguard-ctl = "sudo_safeguard.cli:main"
 
 [tool.setuptools]
 package-dir = { "" = "src" }

@@ -13,13 +13,13 @@ from typing import Any
 
 import pytest
 
-from sudo_guard import cli
-from sudo_guard.audit_log import HashChainedAuditLog, verify_audit_log
-from sudo_guard.auditor import LlamaSupervisor
-from sudo_guard.daemon import SudoGuardDaemon
-from sudo_guard.policy import PolicyError
-from sudo_guard.router import ModernBertRouter, RouterInitError, softmax_calibrated
-from sudo_guard.schema import MAX_PAYLOAD_BYTES
+from sudo_safeguard import cli
+from sudo_safeguard.audit_log import HashChainedAuditLog, verify_audit_log
+from sudo_safeguard.auditor import LlamaSupervisor
+from sudo_safeguard.daemon import SudoGuardDaemon
+from sudo_safeguard.policy import PolicyError
+from sudo_safeguard.router import ModernBertRouter, RouterInitError, softmax_calibrated
+from sudo_safeguard.schema import MAX_PAYLOAD_BYTES
 from tests.conftest import create_artifact_bundle, make_request
 
 
@@ -189,7 +189,7 @@ def test_daemon_so_peercred_rejects_non_root_uid(example_policy: dict[str, Any],
     if os.geteuid() == 0:
         pytest.skip("Running as root; non-root peercred rejection requires non-zero test UID")
 
-    sock_path = tmp_path / "guard.sock"
+    sock_path = tmp_path / "safeguard.sock"
     log = HashChainedAuditLog(tmp_path / "decisions.jsonl", fsync=False)
     router = ModernBertRouter(example_policy, infer_fn=lambda _t: (0.99, 0.005, 0.005, 5.0))
     router.start()
@@ -215,7 +215,7 @@ def test_daemon_so_peercred_rejects_non_root_uid(example_policy: dict[str, Any],
 def test_daemon_end_to_end_cascade_fail_closed_and_hash_chained_log(
     example_policy: dict[str, Any], tmp_path: Path
 ) -> None:
-    sock_path = tmp_path / "guard.sock"
+    sock_path = tmp_path / "safeguard.sock"
     log_path = tmp_path / "decisions.jsonl"
     log = HashChainedAuditLog(log_path, fsync=False)
 
@@ -358,7 +358,7 @@ def test_daemon_slowloris_deadline_and_audit_log_failure_fail_closed(
         def append(self, _record: dict[str, Any]) -> dict[str, Any]:
             raise OSError("disk full")
 
-    sock_path = tmp_path / "guard.sock"
+    sock_path = tmp_path / "safeguard.sock"
     router = ModernBertRouter(example_policy, infer_fn=lambda _t: (0.99, 0.005, 0.005, 5.0))
     router.start()
     daemon = SudoGuardDaemon(

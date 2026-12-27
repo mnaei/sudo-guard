@@ -1,4 +1,4 @@
-# Public Release Checklist (`sudo-guard` v1.1)
+# Public Release Checklist (`sudo-safeguard` v1.1)
 
 This checklist must be completed **before** pushing code to public GitHub or uploading dataset/model artifacts to Hugging Face Hub.
 
@@ -9,7 +9,7 @@ This checklist must be completed **before** pushing code to public GitHub or upl
 Run the full release gate against the finalized local repository, v1.0/v1.1 dataset splits, and exported model artifacts:
 
 ```bash
-python3 scripts/audit_release.py --mode full --verbose --json-report /tmp/sudo-guard-v1.1-audit.json
+python3 scripts/audit_release.py --mode full --verbose --json-report /tmp/sudo-safeguard-v1.1-audit.json
 sha256sum -c manifests/artifacts.sha256
 ```
 
@@ -23,7 +23,7 @@ Verify all checks passed:
 - [ ] Every base model, open-weight teacher, and upstream dataset in `manifests/provenance.json` uses an approved permissive SPDX license (`Apache-2.0`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `CC-BY-4.0`, `CC0-1.0`), with zero excluded sources (`bashlex`, `GTFOBins`, `InternalAllTheThings`, `Foundation-Sec`, `Qwensploit`, `Grok`).
 - [ ] `LICENSE` (Apache-2.0), `NOTICE` (preserving CC-BY-4.0 attribution for `Enes Deniz (AltaySec)` / DOI `10.5281/zenodo.21378693`, MIT `TellinaTool/nl2bash` `data/bash/LICENSE`, and MIT `tree-sitter` / `tree-sitter-bash`), `CHANGELOG.md`, `docs/HARDENING_AND_SANDBOXING.md`, and `examples/` (`sudoers-noexec.example`, `pam-sudo-u2f.example`, `policy.strict.json`) are present and validated.
 - [ ] Every SHA-256 digest in `manifests/artifacts.sha256` and `manifests/provenance.json` (including `companion_artifacts`) matches disk with zero drift and zero unresolved placeholder markers.
-- [ ] Runtime `src/sudo_guard/schema.py` `SCHEMA_VERSION` and `SYSTEM_PROMPT` SHA-256 match `manifests/provenance.json`.
+- [ ] Runtime `src/sudo_safeguard/schema.py` `SCHEMA_VERSION` and `SYSTEM_PROMPT` SHA-256 match `manifests/provenance.json`.
 - [ ] Full automated test suite and linter pass (`pytest tests/ -v`, `ruff check src/ tests/`, `bash -n install.sh uninstall.sh`, `visudo -cf examples/sudoers-noexec.example`).
 
 ---
@@ -42,7 +42,7 @@ git rm -rf --cached .
 git add -A
 # Re-verify zero PII/secrets on the clean tree before committing
 python3 scripts/audit_release.py --mode full --verbose
-git commit -m "Release sudo-guard v1.1.0"
+git commit -m "Release sudo-safeguard v1.1.0"
 
 # Sanity-check commit cleanliness
 git log --oneline
@@ -56,12 +56,12 @@ Wait for explicit maintainer approval before running `git push` to any public re
 
 Prepare two clean staging directories (verified with `scripts/audit_release.py`) before any manual upload:
 
-1. **Dataset repo (`sudo-guard-v1-dataset` / `v1.1.0` revision):**
+1. **Dataset repo (`sudo-safeguard-v1-dataset` / `v1.1.0` revision):**
    - `README.md` (copy of `DATASET_CARD.md`)
    - `LICENSE`, `NOTICE`, `CHANGELOG.md`
    - `train_consensus_v1.jsonl`, `train_v11.jsonl`, `calib_consensus_v1.jsonl`, `eval_standard_consensus_v1.jsonl`, `eval_redteam_consensus_v1.jsonl`, `eval_shellrisk_20to1_v11.jsonl`
    - `manifests/provenance.json` and `manifests/artifacts.sha256`
-2. **Model repo (`sudo-guard-v1-models` / `v1.1.0` revision):**
+2. **Model repo (`sudo-safeguard-v1-models` / `v1.1.0` revision):**
    - `README.md` (copy of `MODEL_CARD.md`)
    - `LICENSE`, `NOTICE`, `CHANGELOG.md`
    - `modernbert_sudo_guard_v11/` (`model.onnx`, optional verified `model.int8.onnx`, `tokenizer.json`, `tokenizer_config.json`, `config.json`, CRC `calibration.json`)

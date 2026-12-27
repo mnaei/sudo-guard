@@ -1,6 +1,6 @@
-# Contributing to sudo-guard
+# Contributing to sudo-safeguard
 
-Thank you for your interest in improving `sudo-guard`. Because `sudo-guard` sits directly in the Linux `sudo` PAM authentication path, contributions are reviewed against strict **fail-closed security**, **zero-PII hygiene**, **license purity**, and **cryptographic traceability** standards.
+Thank you for your interest in improving `sudo-safeguard`. Because `sudo-safeguard` sits directly in the Linux `sudo` PAM authentication path, contributions are reviewed against strict **fail-closed security**, **zero-PII hygiene**, **license purity**, and **cryptographic traceability** standards.
 
 ## Security Vulnerabilities
 
@@ -9,7 +9,7 @@ Please follow the responsible disclosure process in [SECURITY.md](SECURITY.md).
 
 ## Repository Layout
 
-- `src/sudo_guard/` — Core runtime package (schema, policy, self-protection, audit log, System 1 router, System 2 auditor, daemon, PAM helper, CLI).
+- `src/sudo_safeguard/` — Core runtime package (schema, policy, self-protection, audit log, System 1 router, System 2 auditor, daemon, PAM helper, CLI).
 - `tests/` — Automated unit, security, and adversarial regression tests.
 - `training/v1_data/` — Dataset construction, synthetic red-team generation, and tie-breaking pipelines.
 - `training/v1_train/` — Teacher distillation, student training (System 1 + System 2), calibration, export, and evaluation scripts.
@@ -44,14 +44,14 @@ Please follow the responsible disclosure process in [SECURITY.md](SECURITY.md).
 Every pull request must uphold the following non-negotiable invariants:
 
 1. **Fail-Closed Always:** Any error, timeout, malformed payload, checksum mismatch, or missing component MUST fall through to standard PAM password authentication (`exit 1` from the PAM helper; `require_password` from the daemon). Never silently approve on error, and never block standard password fallback (no lockout).
-2. **Runtime / Training Parity:** The canonical request payload schema (`schema_version`), System 1 text formatter (`format_classifier_text`), and System 2 `SYSTEM_PROMPT` in `src/sudo_guard/schema.py` are the single source of truth. Any change that alters model inputs or prompts requires updating the training pipeline, retraining/re-evaluating models, and updating `manifests/provenance.json`.
+2. **Runtime / Training Parity:** The canonical request payload schema (`schema_version`), System 1 text formatter (`format_classifier_text`), and System 2 `SYSTEM_PROMPT` in `src/sudo_safeguard/schema.py` are the single source of truth. Any change that alters model inputs or prompts requires updating the training pipeline, retraining/re-evaluating models, and updating `manifests/provenance.json`.
 3. **Zero PII and Zero Secrets:** Never commit personal usernames, hostnames, absolute home paths (`/home/<personal>`), private domains/emails, API keys, tokens, or local secret file paths. Use generic synthetic personas (`alice`, `bob`, `dev`, `ops`, `admin`) and RFC 5737 / RFC 1918 / `example.com` placeholders in tests and datasets.
 4. **Defense-in-Depth Self-Protection:** Changes to `self_protect.py`, `pam_helper.py`, `daemon.py`, or `audit_log.py` must include adversarial regression tests covering bypass attempts (symlink swaps, `O_NOFOLLOW`, `sudoedit`, `env_overrides`, `stdin_is_pipe`, `SO_PEERCRED`, log tampering, and artifact SHA-256 mismatch).
 5. **Distro-Agnostic & Unprivileged Design:** Do not hardcode distribution-specific usernames, UIDs, or non-standard paths. Keep the daemon CPU-only (`CUDA_VISIBLE_DEVICES=""`) and compatible with strict systemd sandboxing (`PrivateNetwork=yes`, `ProtectHome=yes`, `ProtectSystem=strict`, `NoNewPrivileges=yes`).
 
 ## Dataset & Model Contributions
 
-To keep `sudo-guard` legally redistributable and fully auditable:
+To keep `sudo-safeguard` legally redistributable and fully auditable:
 
 - **Approved Upstream Licenses Only:** Every upstream dataset or base model must carry a permissive open-source license (`Apache-2.0`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `CC-BY-4.0`, or `CC0-1.0`). Sources with non-commercial (`NC`), share-alike (`SA`), or ambiguous terms are strictly excluded.
 - **Zero Cross-Split Leakage:** Evaluation splits (`eval_standard`, `eval_redteam`) and the calibration split (`calib`) must have zero exact or normalized command overlap with `train`, plus template-family separation for red-team evaluation.
@@ -59,4 +59,4 @@ To keep `sudo-guard` legally redistributable and fully auditable:
 
 ## Licensing
 
-By contributing to `sudo-guard`, you agree that your contributions will be licensed under the [Apache License 2.0](LICENSE) (see Section 5 of the license).
+By contributing to `sudo-safeguard`, you agree that your contributions will be licensed under the [Apache License 2.0](LICENSE) (see Section 5 of the license).

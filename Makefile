@@ -9,7 +9,7 @@ lint:
 	ruff check src/ tests/
 
 check-config:
-	PYTHONPATH=src $(PYTHON) -m sudo_guard.cli check-config --policy policy.example.json
+	PYTHONPATH=src $(PYTHON) -m sudo_safeguard.cli check-config --policy policy.example.json
 
 audit-release:
 	$(PYTHON) scripts/audit_release.py

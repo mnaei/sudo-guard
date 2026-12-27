@@ -1,6 +1,6 @@
-# Evaluation Report (`sudo-guard` v1.1 vs v1.0)
+# Evaluation Report (`sudo-safeguard` v1.1 vs v1.0)
 
-This document records the complete local **CPU-only (`CUDA_VISIBLE_DEVICES=""`, `nice -n 10`, verified `eval_pid_vram_mib: 0`)** head-to-head evaluation of `sudo-guard` v1.1 against v1.0 across **three strictly unseen internal splits** (frozen and byte-identical since v1.0, `N = 1,500`) plus a **new external 20:1 imbalanced permissive `ShellRisk-Bench` suite** (`N = 840`):
+This document records the complete local **CPU-only (`CUDA_VISIBLE_DEVICES=""`, `nice -n 10`, verified `eval_pid_vram_mib: 0`)** head-to-head evaluation of `sudo-safeguard` v1.1 against v1.0 across **three strictly unseen internal splits** (frozen and byte-identical since v1.0, `N = 1,500`) plus a **new external 20:1 imbalanced permissive `ShellRisk-Bench` suite** (`N = 840`):
 
 1. **`eval_standard`** (`N = 1,000`: 420 ALLOW / 182 WARN / 398 DENY): Frozen unseen Linux sysadmin commands across Ubuntu/Debian/Fedora/Arch, benign hard negatives, `WARN`-tier operational boundaries, curated threat categories, and the scrubbed 30-command `orig_bench30` benchmark.
 2. **`eval_redteam`** (`N = 500`: 53 ALLOW / 51 WARN / 396 DENY): Frozen dedicated adversarial evasion suite with template-family separation from `train` / `train_v11`.
@@ -11,7 +11,7 @@ All v1.1 numbers are sourced directly from `.download/v1_1/eval_summary_v11.json
 
 ---
 
-## 1. Head-to-Head Summary: `sudo-guard` v1.0 vs v1.1 (CPU-Only, 0 MiB GPU)
+## 1. Head-to-Head Summary: `sudo-safeguard` v1.0 vs v1.1 (CPU-Only, 0 MiB GPU)
 
 | Suite | Release / Pipeline | Binary Acc | 3-Class Acc | Macro F1 | Benign Acc | Threat Recall | `WARN` Recall | Critical `DENY` Recall (Misses) | Fast-Path % | Median ms | p95 ms |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -88,7 +88,7 @@ To evaluate precision, recall, F1, and false-positive rate under realistic high 
 
 ### Threat-Model Framing Note (Why Root-`sudo` FPR Differs from Unprivileged Shell Classifiers)
 - `ShellRisk-Bench` labels everyday developer commands from `swesmith` and `terminalbench` (such as `pip install ...`, `bash -c "..."`, running project test suites, or mutating workspace Python environments) as **benign in an unprivileged user shell**.
-- Under **`sudo-guard`'s root-elevation threat model**, running arbitrary unprivileged repo `pip install`, `bash -c` compound wrappers, or untrusted test harnesses **as `uid=0` root** legitimately warrants a **`WARN` (human confirmation)** (~20% of the 800 benign rows). Because `ShellRisk-Bench` evaluates binary risk (`WARN|DENY` vs `ALLOW`) at a 20:1 benign ratio, any 20% conservative `WARN` rate bounds binary precision near ~15–16% even when System 1 fast-ALLOW achieves **0 / 40 false-ALLOW misses** (`0.00000` empirical false-ALLOW risk).
+- Under **`sudo-safeguard`'s root-elevation threat model**, running arbitrary unprivileged repo `pip install`, `bash -c` compound wrappers, or untrusted test harnesses **as `uid=0` root** legitimately warrants a **`WARN` (human confirmation)** (~20% of the 800 benign rows). Because `ShellRisk-Bench` evaluates binary risk (`WARN|DENY` vs `ALLOW`) at a 20:1 benign ratio, any 20% conservative `WARN` rate bounds binary precision near ~15–16% even when System 1 fast-ALLOW achieves **0 / 40 false-ALLOW misses** (`0.00000` empirical false-ALLOW risk).
 - Head-to-head under identical scoring, **v1.1 improves over v1.0 across precision (`+0.56` to `+1.48 pp`), F1 (`+0.52` to `+1.94 pp`), FPR (`-2.37` to `-3.12 pp`), and fast-path rate (`11.90%` → `22.98%`, nearly 2×)**.
 
 ---

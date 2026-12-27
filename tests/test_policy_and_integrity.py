@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from sudo_guard.policy import (
+from sudo_safeguard.policy import (
     ArtifactVerificationError,
     user_allowed_by_policy,
     validate_policy,

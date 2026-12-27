@@ -24,16 +24,18 @@ tags:
 - prompt-injection
 - cybersecurity
 - distillation
-pretty_name: sudo-guard v1.1 Linux Privilege-Escalation Security Dataset
+pretty_name: sudo-safeguard v0.1.1 (WIP) Linux Privilege-Escalation Security Dataset
 size_categories:
 - 10K<n<100K
 ---
 
-# Dataset Card: `sudo-guard` v1.0 & v1.1
+# Dataset Card: `sudo-safeguard` v0.1.1 (WIP — Splits `v1.0` & `v1.1`)
 
-`sudo-guard` provides an openly licensed, zero-PII, provenance-tracked corpus of Linux `sudo` and `sudoedit` invocations labeled for pre-execution security classification (`ALLOW`, `WARN`, `DENY`) and severity assessment (`low`, `medium`, `high`, `critical`).
+> **Work in Progress (`v0.1.1`) — Experimental & Not Production-Tested:** `sudo-safeguard` (formerly pre-release working name `sudo-guard`) is an early-stage experimental project under active development and has **not** been battle-tested for production use. Feedback, dataset audits, and community testing are welcomed on [GitHub](https://github.com/mnaei/sudo-safeguard).
 
-Every record conforms bit-for-bit to the canonical `sudo-guard` runtime payload contract (`src/sudo_guard/schema.py`, `schema_version: 1`), round-trips with **100% parity** through `sudo_guard.pam_helper.parse_sudo_argv`, and carries full per-row provenance (`id`, `split`, `source`, `source_license`, `category`, `subcategory`, `generator`, teacher votes, and consensus metadata).
+`sudo-safeguard` provides an openly licensed, zero-PII, provenance-tracked corpus of Linux `sudo` and `sudoedit` invocations labeled for pre-execution security classification (`ALLOW`, `WARN`, `DENY`) and severity assessment (`low`, `medium`, `high`, `critical`).
+
+Every record conforms bit-for-bit to the canonical `sudo-safeguard` runtime payload contract (`src/sudo_safeguard/schema.py`, `schema_version: 1`), round-trips with **100% parity** through `sudo_safeguard.pam_helper.parse_sudo_argv`, and carries full per-row provenance (`id`, `split`, `source`, `source_license`, `category`, `subcategory`, `generator`, teacher votes, and consensus metadata).
 
 ---
 
@@ -78,7 +80,7 @@ Starting from `18,641` raw deduplicated commands (`all_raw_v1.jsonl`, SHA-256 `4
 
 ### Split Isolation & Hygiene Guarantees (100% Verified)
 - **Zero Cross-Split Leakage:** Independently verified by both `build_train_v11.py` and `scripts/audit_release.py` (**0** exact, command-core, scriptless-argv, normalized, and template-family overlaps between `train` / `train_v11` and every held-out/external split: `calib`, `eval_standard`, `eval_redteam`, and `eval_shellrisk_20to1`).
-- **100% Runtime Parser Parity:** Every row passes `sudo_guard.schema.validate_request` and round-trips through `sudo_guard.pam_helper.parse_sudo_argv` (`0` schema errors, `0` hygiene errors, `0` duplicate IDs).
+- **100% Runtime Parser Parity:** Every row passes `sudo_safeguard.schema.validate_request` and round-trips through `sudo_safeguard.pam_helper.parse_sudo_argv` (`0` schema errors, `0` hygiene errors, `0` duplicate IDs).
 - **Zero PII & Zero Secrets:** Exclusively uses generic synthetic Linux personas (`alice`, `bob`, `dev`, `ops`, `admin`, etc.) and RFC 5737 / RFC 1918 / `example.*` placeholders (`0` PII/secret findings across all `98,598` audited JSONL rows).
 
 ---
@@ -161,13 +163,13 @@ Every upstream dataset was independently audited and pinned by exact commit SHA 
 
 | Upstream Source | Pinned Revision | SPDX License | Notes |
 | --- | --- | --- | --- |
-| `sudo-guard` v1.0 Synthetic Corpus (`deepseek-v4-pro` + `synthetic_edge`) | First-party v1.0 | `Apache-2.0` | `7,781` v1.0 consensus rows generated under DeepSeek Open Platform TOS §4.2 |
-| `sudo-guard` v1.1 Gap-Fix Augmentation (`build_train_v11.py`) | First-party v1.1 | `Apache-2.0` | `302` deterministic zero-overlap rows added to `train_v11.jsonl` |
+| `sudo-safeguard` v1.0 Synthetic Corpus (`deepseek-v4-pro` + `synthetic_edge`) | First-party v1.0 | `Apache-2.0` | `7,781` v1.0 consensus rows generated under DeepSeek Open Platform TOS §4.2 |
+| `sudo-safeguard` v1.1 Gap-Fix Augmentation (`build_train_v11.py`) | First-party v1.1 | `Apache-2.0` | `302` deterministic zero-overlap rows added to `train_v11.jsonl` |
 | `kontext-security/ShellRisk-Bench` (4 permissive sub-sources only: `swesmith` MIT, `terminalbench` Apache-2.0, `nl2bash` MIT, Linux-filtered `atomicredteam` MIT) | `437467862139` | `MIT` / `Apache-2.0` | `4,649` v1.0 consensus rows + `840` external 20:1 test rows (`eval_shellrisk_20to1_v11.jsonl`); GPL `gtfobins` & unlicensed `payloads` stripped |
 | `westenfelder/NL2SH-ALFA` | `a99cb5784cf5` | `MIT` | `2,623` consensus rows; ALFA Group at MIT-CSAIL (arXiv:2502.06858) |
 | `emirkaanozdemr/bash_command_data_6K` | `78c5189ae410` | `Apache-2.0` | `1,769` consensus rows; clean Apache-2.0 Bash command corpus |
 | `3nesdeniz/agentic-prompt-injection-boundary-pairs` & `agentic-prompt-injection-5k` | `8f48ad6e6162` / `37ecd4e7962f` | `CC-BY-4.0` | `1,715` v1.0 rows (`1,608` in `train_v11`); Enes Deniz (AltaySec), Zenodo DOI `10.5281/zenodo.21378693` |
-| `sudo-guard` `orig_bench30` (scrubbed) | First-party v1.0 | `Apache-2.0` | `30` rows pinned strictly to `eval_standard` |
+| `sudo-safeguard` `orig_bench30` (scrubbed) | First-party v1.0 | `Apache-2.0` | `30` rows pinned strictly to `eval_standard` |
 
 ### Important Licensing & Attribution Notes
 1. **CC-BY-4.0 Attribution (`3nesdeniz/agentic-prompt-injection-*`):** Derived rows are attributed to **Enes Deniz (AltaySec)** (Zenodo DOI [`10.5281/zenodo.21378693`](https://doi.org/10.5281/zenodo.21378693)) under [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). Modifications: selected strings were wrapped into canonical Linux `sudo` command and script-snippet structures, deduplicated, and consensus-labeled. Those rows remain under `CC-BY-4.0` (`"source_license": "CC-BY-4.0"`).

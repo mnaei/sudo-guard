@@ -5,7 +5,7 @@ usage() {
   cat <<'EOF'
 Usage: sudo ./install.sh [OPTIONS]
 
-Install sudo-guard v1.1.0 as an isolated systemd service + PAM auth gate.
+Install sudo-safeguard v0.1.1 as an isolated systemd service + PAM auth gate.
 
 Environment variables / options:
   LLAMA_SRC       Directory containing CPU-capable llama-server (auto-detected if unset)
@@ -16,7 +16,7 @@ Environment variables / options:
   UV_BIN          Optional uv binary for faster venv setup
 
 Options:
-  --generate-manifest  Generate /opt/sudo-guard/models/artifacts.sha256 from installed model files
+  --generate-manifest  Generate /opt/sudo-safeguard/models/artifacts.sha256 from installed model files
                        when MANIFEST_SRC is not provided (for custom local builds only).
   --skip-pam           Install daemon/CLI/service without patching /etc/pam.d/sudo or sudoers.
   -h, --help           Show this help message.
@@ -41,10 +41,10 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
-DEST="/opt/sudo-guard"
+DEST="/opt/sudo-safeguard"
 PAM_FILE="/etc/pam.d/sudo"
-PAM_BACKUP="/etc/pam.d/sudo.pre-sudo-guard.bak"
-PAM_HELPER="$DEST/pam_sudo_guard_helper.py"
+PAM_BACKUP="/etc/pam.d/sudo.pre-sudo-safeguard.bak"
+PAM_HELPER="$DEST/pam_sudo_safeguard_helper.py"
 PAM_LINE="auth       sufficient pam_exec.so quiet $PAM_HELPER"
 
 # Auto-detect system python3 outside /home and /root (ProtectHome=yes in systemd unit)
@@ -98,8 +98,8 @@ if [ -z "${MODEL_SRC:-}" ]; then
   fi
 fi
 if [ -z "${MANIFEST_SRC:-}" ]; then
-  if [ -f "$REPO_DIR/manifests/runtime-v1.1.sha256" ]; then
-    MANIFEST_SRC="$REPO_DIR/manifests/runtime-v1.1.sha256"
+  if [ -f "$REPO_DIR/manifests/runtime-v0.1.1.sha256" ]; then
+    MANIFEST_SRC="$REPO_DIR/manifests/runtime-v0.1.1.sha256"
   else
     MANIFEST_SRC="$REPO_DIR/manifests/artifacts.sha256"
   fi
@@ -129,11 +129,11 @@ if [ ! -f "$MANIFEST_SRC" ] && [ "$GENERATE_MANIFEST" -ne 1 ]; then
 fi
 
 # 1. Create dedicated unprivileged system user & group
-if ! id -u sudo-guard >/dev/null 2>&1; then
+if ! id -u sudo-safeguard >/dev/null 2>&1; then
   NOLOGIN="/usr/sbin/nologin"
   [ -x "$NOLOGIN" ] || NOLOGIN="/sbin/nologin"
   [ -x "$NOLOGIN" ] || NOLOGIN="/bin/false"
-  useradd --system --no-create-home --shell "$NOLOGIN" --user-group sudo-guard
+  useradd --system --no-create-home --shell "$NOLOGIN" --user-group sudo-safeguard
 fi
 
 # 2. Install isolated CPU-only llama-server binaries (omit GPU libs so GPUs are never touched)
@@ -150,7 +150,7 @@ fi
 chown -R root:root "$DEST/bin"
 chmod 0755 "$DEST/bin"
 
-# 3. Build root-owned isolated Python venv using system python3 + install sudo-guard package
+# 3. Build root-owned isolated Python venv using system python3 + install sudo-safeguard package
 if [ ! -x "$DEST/.venv/bin/python" ]; then
   if [ -n "$UV_BIN" ] && [ -x "$UV_BIN" ]; then
     "$UV_BIN" venv --python "$SYSTEM_PYTHON" "$DEST/.venv"
@@ -171,18 +171,18 @@ fi
 chown -R root:root "$DEST/.venv"
 chmod -R a+rX "$DEST/.venv"
 
-# 4. Install System 1 (ModernBERT ONNX) and System 2 (GGUF) models (read-only for sudo-guard)
+# 4. Install System 1 (ModernBERT ONNX) and System 2 (GGUF) models (read-only for sudo-safeguard)
 for f in model.onnx model.int8.onnx tokenizer.json calibration.json tokenizer_config.json config.json; do
   if [ -f "$SYS1_SRC/$f" ]; then
-    install -m 0640 -o root -g sudo-guard "$SYS1_SRC/$f" "$DEST/models/modernbert/$f"
+    install -m 0640 -o root -g sudo-safeguard "$SYS1_SRC/$f" "$DEST/models/modernbert/$f"
   fi
 done
 MODEL_BASENAME="$(basename "$MODEL_SRC")"
-install -m 0640 -o root -g sudo-guard "$MODEL_SRC" "$DEST/models/$MODEL_BASENAME"
+install -m 0640 -o root -g sudo-safeguard "$MODEL_SRC" "$DEST/models/$MODEL_BASENAME"
 
 # Install or generate SHA-256 checksum manifest for fail-closed startup verification
 if [ -f "$MANIFEST_SRC" ]; then
-  install -m 0640 -o root -g sudo-guard "$MANIFEST_SRC" "$DEST/models/artifacts.sha256"
+  install -m 0640 -o root -g sudo-safeguard "$MANIFEST_SRC" "$DEST/models/artifacts.sha256"
 else
   (
     cd "$DEST/models"
@@ -197,7 +197,7 @@ else
     fi
     sha256sum "${SUM_FILES[@]}" > "$DEST/models/artifacts.sha256"
   )
-  chown root:sudo-guard "$DEST/models/artifacts.sha256"
+  chown root:sudo-safeguard "$DEST/models/artifacts.sha256"
   chmod 0640 "$DEST/models/artifacts.sha256"
   echo "Generated local artifact checksum manifest at $DEST/models/artifacts.sha256:"
   cat "$DEST/models/artifacts.sha256"
@@ -205,71 +205,71 @@ fi
 
 # 5. Install thin root-owned entrypoints (PAM helper and CLI)
 cat > "$PAM_HELPER" <<'EOF'
-#!/opt/sudo-guard/.venv/bin/python
-from sudo_guard.pam_helper import main
+#!/opt/sudo-safeguard/.venv/bin/python
+from sudo_safeguard.pam_helper import main
 raise SystemExit(main())
 EOF
 chown root:root "$PAM_HELPER"
 chmod 0755 "$PAM_HELPER"
 
-cat > /usr/local/bin/sudo-guard-ctl <<'EOF'
-#!/opt/sudo-guard/.venv/bin/python
-from sudo_guard.cli import main
+cat > /usr/local/bin/sudo-safeguard-ctl <<'EOF'
+#!/opt/sudo-safeguard/.venv/bin/python
+from sudo_safeguard.cli import main
 raise SystemExit(main())
 EOF
-chown root:root /usr/local/bin/sudo-guard-ctl
-chmod 0755 /usr/local/bin/sudo-guard-ctl
+chown root:root /usr/local/bin/sudo-safeguard-ctl
+chmod 0755 /usr/local/bin/sudo-safeguard-ctl
 
 # 6. Install policy.example.json ONLY if policy.json does not already exist (never clobber user config)
 if [ ! -f "$DEST/policy.json" ]; then
-  install -m 0640 -o root -g sudo-guard "$REPO_DIR/policy.example.json" "$DEST/policy.json"
+  install -m 0640 -o root -g sudo-safeguard "$REPO_DIR/policy.example.json" "$DEST/policy.json"
   echo "Installed default policy to $DEST/policy.json — review allow_users/allow_groups before enabling."
 else
   echo "Preserving existing $DEST/policy.json."
 fi
 
 # Validate policy and artifact SHA-256 manifest before starting daemon
-/usr/local/bin/sudo-guard-ctl check-config --policy "$DEST/policy.json" --verify-artifacts
+/usr/local/bin/sudo-safeguard-ctl check-config --policy "$DEST/policy.json" --verify-artifacts
 
-# 7. Audit log directory: writable by sudo-guard, readable by admin group, immutable to regular users
+# 7. Audit log directory: writable by sudo-safeguard, readable by admin group, immutable to regular users
 LOG_GROUP="root"
 if getent group adm >/dev/null 2>&1; then
   LOG_GROUP="adm"
 elif getent group wheel >/dev/null 2>&1; then
   LOG_GROUP="wheel"
 fi
-install -d -m 2750 -o sudo-guard -g "$LOG_GROUP" /var/log/sudo-guard
-if [ ! -f /var/log/sudo-guard/decisions.jsonl ]; then
-  touch /var/log/sudo-guard/decisions.jsonl
+install -d -m 2750 -o sudo-safeguard -g "$LOG_GROUP" /var/log/sudo-safeguard
+if [ ! -f /var/log/sudo-safeguard/decisions.jsonl ]; then
+  touch /var/log/sudo-safeguard/decisions.jsonl
 fi
-chown sudo-guard:"$LOG_GROUP" /var/log/sudo-guard/decisions.jsonl
-chmod 0640 /var/log/sudo-guard/decisions.jsonl
+chown sudo-safeguard:"$LOG_GROUP" /var/log/sudo-safeguard/decisions.jsonl
+chmod 0640 /var/log/sudo-safeguard/decisions.jsonl
 
 # 8. Install & restart hardened systemd service
-install -m 0644 -o root -g root "$REPO_DIR/sudo-guard.service" /etc/systemd/system/sudo-guard.service
+install -m 0644 -o root -g root "$REPO_DIR/sudo-safeguard.service" /etc/systemd/system/sudo-safeguard.service
 systemctl daemon-reload
-systemctl enable sudo-guard.service
-systemctl restart sudo-guard.service
+systemctl enable sudo-safeguard.service
+systemctl restart sudo-safeguard.service
 
-echo "Waiting for sudo-guard daemon to verify artifacts, load models, and open socket..."
+echo "Waiting for sudo-safeguard daemon to verify artifacts, load models, and open socket..."
 for _ in $(seq 1 120); do
-  if [ -S /run/sudo-guard/guard.sock ]; then
+  if [ -S /run/sudo-safeguard/safeguard.sock ]; then
     break
   fi
-  if ! systemctl is-active --quiet sudo-guard.service; then
-    echo "sudo-guard.service failed to start! Check: journalctl -u sudo-guard.service -n 50" >&2
+  if ! systemctl is-active --quiet sudo-safeguard.service; then
+    echo "sudo-safeguard.service failed to start! Check: journalctl -u sudo-safeguard.service -n 50" >&2
     exit 1
   fi
   sleep 1
 done
 
-if [ ! -S /run/sudo-guard/guard.sock ]; then
-  echo "Timed out waiting for /run/sudo-guard/guard.sock" >&2
+if [ ! -S /run/sudo-safeguard/safeguard.sock ]; then
+  echo "Timed out waiting for /run/sudo-safeguard/safeguard.sock" >&2
   exit 1
 fi
 
 if [ "$SKIP_PAM" -eq 1 ]; then
-  echo "sudo-guard daemon installed and active (--skip-pam specified; PAM/sudoers untouched)."
+  echo "sudo-safeguard daemon installed and active (--skip-pam specified; PAM/sudoers untouched)."
   exit 0
 fi
 
@@ -278,11 +278,11 @@ VISUDO_BIN="$(command -v visudo 2>/dev/null || echo /usr/sbin/visudo)"
 SUDOERS_TMP="$(mktemp)"
 trap 'rm -f "$SUDOERS_TMP"' EXIT
 cat > "$SUDOERS_TMP" <<'EOF'
-# Managed by sudo-guard: evaluate every sudo invocation instead of reusing cached tickets.
+# Managed by sudo-safeguard: evaluate every sudo invocation instead of reusing cached tickets.
 Defaults timestamp_timeout=0
 EOF
 "$VISUDO_BIN" -cf "$SUDOERS_TMP"
-install -m 0440 -o root -g root "$SUDOERS_TMP" /etc/sudoers.d/90-sudo-guard
+install -m 0440 -o root -g root "$SUDOERS_TMP" /etc/sudoers.d/90-sudo-safeguard
 
 # 10. Hook /etc/pam.d/sudo across distros (Debian/Ubuntu, Fedora/RHEL, Arch/SUSE)
 if [ ! -f "$PAM_FILE" ]; then
@@ -294,7 +294,7 @@ if [ ! -f "$PAM_BACKUP" ]; then
   cp -a "$PAM_FILE" "$PAM_BACKUP"
 fi
 
-if ! grep -Fq "pam_sudo_guard_helper.py" "$PAM_FILE"; then
+if ! grep -Fq "pam_sudo_safeguard_helper.py" "$PAM_FILE"; then
   PAM_TMP="$(mktemp)"
   if grep -Eq '^@include[[:space:]]+common-auth' "$PAM_FILE"; then
     # Debian / Ubuntu
@@ -316,7 +316,7 @@ if ! grep -Fq "pam_sudo_guard_helper.py" "$PAM_FILE"; then
     ' "$PAM_FILE" > "$PAM_TMP"
   fi
 
-  if ! grep -Fq "pam_sudo_guard_helper.py" "$PAM_TMP"; then
+  if ! grep -Fq "pam_sudo_safeguard_helper.py" "$PAM_TMP"; then
     echo "Failed to patch $PAM_FILE safely; leaving original PAM config intact." >&2
     rm -f "$PAM_TMP"
     exit 1
@@ -325,5 +325,5 @@ if ! grep -Fq "pam_sudo_guard_helper.py" "$PAM_FILE"; then
   rm -f "$PAM_TMP"
 fi
 
-echo "sudo-guard v1.1.0 installed and active!"
-systemctl status --no-pager -n 10 sudo-guard.service
+echo "sudo-safeguard v0.1.1 installed and active!"
+systemctl status --no-pager -n 10 sudo-safeguard.service

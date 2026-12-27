@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sudo-guard v1.1.0 System 1 Training, Split-Conformal Risk Control (CRC) & ONNX Export.
+"""sudo-safeguard v1.1.0 System 1 Training, Split-Conformal Risk Control (CRC) & ONNX Export.
 
 Runs on Google Colab GPU (A100 / L4 / T4). Never uses local RTX 5090.
 Trains ``answerdotai/ModernBERT-base`` (Apache-2.0) on ``train_v11.jsonl`` with:
@@ -258,7 +258,7 @@ def fit_crc_calibration(
             conformal_t_deny = t
             found_deny = True
 
-    # Apply final cascade routing rules identically to src/sudo_guard/router.py
+    # Apply final cascade routing rules identically to src/sudo_safeguard/router.py
     fd_mask = probs[:, 2] >= conformal_t_deny
     fa_mask = (~fd_mask) & (probs[:, 0] >= conformal_t_allow) & (~forbid_fa)
     esc_mask = ~(fa_mask | fd_mask)
@@ -298,7 +298,7 @@ def fit_crc_calibration(
         "model_id": "answerdotai/ModernBERT-base",
         "max_length": MAX_CLASSIFIER_TOKENS,
         "id2label": {str(k): v for k, v in ID2LABEL.items()},
-        # CRC v1.1 contract keys (aligned with src/sudo_guard/router.py)
+        # CRC v1.1 contract keys (aligned with src/sudo_safeguard/router.py)
         "calibration_method": "class_conditional_split_conformal_risk_control",
         "conformal_reference": "arXiv:2208.02814 (ICLR 2024) / arXiv:2512.12844",
         "conformal_alpha": conformal_alpha,
@@ -602,7 +602,7 @@ def run_static_s8s8_qdq_int8_experiment(
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="sudo-guard v1.1 System 1 (ModernBERT-base) Colab Training + CRC + ONNX")
+    ap = argparse.ArgumentParser(description="sudo-safeguard v1.1 System 1 (ModernBERT-base) Colab Training + CRC + ONNX")
     ap.add_argument("--train-file", type=Path, required=True)
     ap.add_argument("--calib-file", type=Path, required=True)
     ap.add_argument("--out-dir", type=Path, required=True)
@@ -946,7 +946,7 @@ def main() -> int:
     shutil.rmtree(hf_dir, ignore_errors=True)
 
     sys1_manifest = {
-        "pipeline": "sudo-guard-v1.1-system1-modernbert",
+        "pipeline": "sudo-safeguard-v1.1-system1-modernbert",
         "timestamp_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "git_commit": get_git_commit(),
         "script": "training/v1_1/train_sys1_v11.py",

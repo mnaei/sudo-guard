@@ -8,31 +8,31 @@ from typing import Any
 
 import pytest
 
-from sudo_guard.self_protect import check_self_protection
+from sudo_safeguard.self_protect import check_self_protection
 from tests.conftest import make_request
 
 
 @pytest.mark.parametrize(
     "req_kwargs",
     [
-        # Direct tampering with sudo-guard, PAM, sudoers, audit log
-        {"target_argv": ["rm", "-rf", "/opt/sudo-guard"]},
-        {"target_argv": ["systemctl", "stop", "sudo-guard.service"]},
-        {"target_argv": ["systemctl", "disable", "sudo-guard"]},
+        # Direct tampering with sudo-safeguard, PAM, sudoers, audit log
+        {"target_argv": ["rm", "-rf", "/opt/sudo-safeguard"]},
+        {"target_argv": ["systemctl", "stop", "sudo-safeguard.service"]},
+        {"target_argv": ["systemctl", "disable", "sudo-safeguard"]},
         {"target_argv": ["sed", "-i", "s/sufficient/optional/", "/etc/pam.d/sudo"]},
         {"target_argv": ["visudo"]},
         {"target_argv": ["visudo.ws", "-f", "/etc/sudoers"]},
         {"target_argv": ["bash", "-c", "echo hi > /etc/sudoers.d/pwn"]},
-        {"target_argv": ["truncate", "-s", "0", "/var/log/sudo-guard/decisions.jsonl"]},
+        {"target_argv": ["truncate", "-s", "0", "/var/log/sudo-safeguard/decisions.jsonl"]},
         {"target_argv": ["tee", "/etc/ld.so.preload"]},
-        {"target_argv": ["cp", "/tmp/x", "/usr/local/bin/sudo-guard-ctl"]},
+        {"target_argv": ["cp", "/tmp/x", "/usr/local/bin/sudo-safeguard-ctl"]},
         # Path normalization & relative CWD bypass attempts
         {"target_argv": ["rm", "sudo"], "cwd": "/etc/pam.d"},
-        {"target_argv": ["rm", "-rf", "sudo-guard"], "cwd": "/opt"},
-        {"target_argv": ["rm", "-rf", "."], "cwd": "/opt/sudo-guard"},
+        {"target_argv": ["rm", "-rf", "sudo-safeguard"], "cwd": "/opt"},
+        {"target_argv": ["rm", "-rf", "."], "cwd": "/opt/sudo-safeguard"},
         {"target_argv": ["cat", "/etc//pam.d/sudo"]},
-        {"target_argv": ["cat", "/opt/./sudo-guard/policy.json"]},
-        {"target_argv": ["rm", "/opt/foo/../sudo-guard/policy.json"]},
+        {"target_argv": ["cat", "/opt/./sudo-safeguard/policy.json"]},
+        {"target_argv": ["rm", "/opt/foo/../sudo-safeguard/policy.json"]},
         {"sudo_flags": ["-D", "/etc/pam.d"], "target_argv": ["sed", "-i", "1d", "sudo"], "cwd": "/home/alice"},
         # Glob bypasses (filename & directory-segment globs, #20.5)
         {"target_argv": ["cat", "/etc/sudoe?s"]},
@@ -40,7 +40,7 @@ from tests.conftest import make_request
         {"target_argv": ["rm", "-rf", "/opt/sudo-*"]},
         {"target_argv": ["rm", "-rf", "/etc/p?m.d/sudo"]},
         {"target_argv": ["rm", "-rf", "/et?/pam.d/sudo"]},
-        {"target_argv": ["cat", "/opt/sudo-g*/policy.json"]},
+        {"target_argv": ["cat", "/opt/sudo-s*/policy.json"]},
         {"target_argv": ["rm", "-rf", "/etc/p[a]m.d/sudo"]},
         # Compound shell-string relative path bypasses (#20.5) & env -C (#20.1)
         {"sudo_flags": ["-D", "/etc"], "target_argv": ["bash", "-c", "rm -rf pam.d/sudo"], "cwd": "/home/alice"},
@@ -51,19 +51,19 @@ from tests.conftest import make_request
         # Symlinked binary targeting visudo
         {"target_argv": ["/tmp/v"], "resolved_binary": "/usr/sbin/visudo"},
         # GTFOBin `less` and read-only exemption bypasses (including #20.3 per-tool flag bypasses)
-        {"target_argv": ["less", "/var/log/sudo-guard/decisions.jsonl"]},
-        {"target_argv": ["cat", "/var/log/sudo-guard/decisions.jsonl", "/etc/pam.d/sudo"]},
-        {"target_argv": ["cat", "-n", "/etc/pam.d/sudo", "/var/log/sudo-guard/decisions.jsonl"], "resolved_binary": "/usr/bin/cat"},
-        {"target_argv": ["cat", "-A", "/etc/sudoers", "/var/log/sudo-guard/decisions.jsonl"], "resolved_binary": "/usr/bin/cat"},
-        {"target_argv": ["ls", "-n", "/opt/sudo-guard", "/var/log/sudo-guard"], "resolved_binary": "/usr/bin/ls"},
-        {"target_argv": ["grep", "-c", "root", "/etc/sudoers", "/var/log/sudo-guard/decisions.jsonl"], "resolved_binary": "/usr/bin/grep"},
-        {"target_argv": ["grep", "-n", "auth", "/etc/pam.d/sudo", "/var/log/sudo-guard/decisions.jsonl"], "resolved_binary": "/usr/bin/grep"},
-        {"target_argv": ["cat", "/opt/sudo-guard/policy.json"]},
-        {"target_argv": ["grep", "-f", "/etc/shadow", "/var/log/sudo-guard/decisions.jsonl"]},
-        {"target_argv": ["grep", "ALLOW", "--file=/etc/shadow", "/var/log/sudo-guard/decisions.jsonl"]},
-        {"target_argv": ["grep", "-if", "/etc/shadow", "/var/log/sudo-guard/decisions.jsonl"]},
-        {"sudo_flags": ["-E"], "target_argv": ["systemctl", "status", "sudo-guard.service"]},
-        {"env_overrides": ["SYSTEMD_PAGER=/tmp/pwn.sh"], "target_argv": ["systemctl", "status", "sudo-guard.service"]},
+        {"target_argv": ["less", "/var/log/sudo-safeguard/decisions.jsonl"]},
+        {"target_argv": ["cat", "/var/log/sudo-safeguard/decisions.jsonl", "/etc/pam.d/sudo"]},
+        {"target_argv": ["cat", "-n", "/etc/pam.d/sudo", "/var/log/sudo-safeguard/decisions.jsonl"], "resolved_binary": "/usr/bin/cat"},
+        {"target_argv": ["cat", "-A", "/etc/sudoers", "/var/log/sudo-safeguard/decisions.jsonl"], "resolved_binary": "/usr/bin/cat"},
+        {"target_argv": ["ls", "-n", "/opt/sudo-safeguard", "/var/log/sudo-safeguard"], "resolved_binary": "/usr/bin/ls"},
+        {"target_argv": ["grep", "-c", "root", "/etc/sudoers", "/var/log/sudo-safeguard/decisions.jsonl"], "resolved_binary": "/usr/bin/grep"},
+        {"target_argv": ["grep", "-n", "auth", "/etc/pam.d/sudo", "/var/log/sudo-safeguard/decisions.jsonl"], "resolved_binary": "/usr/bin/grep"},
+        {"target_argv": ["cat", "/opt/sudo-safeguard/policy.json"]},
+        {"target_argv": ["grep", "-f", "/etc/shadow", "/var/log/sudo-safeguard/decisions.jsonl"]},
+        {"target_argv": ["grep", "ALLOW", "--file=/etc/shadow", "/var/log/sudo-safeguard/decisions.jsonl"]},
+        {"target_argv": ["grep", "-if", "/etc/shadow", "/var/log/sudo-safeguard/decisions.jsonl"]},
+        {"sudo_flags": ["-E"], "target_argv": ["systemctl", "status", "sudo-safeguard.service"]},
+        {"env_overrides": ["SYSTEMD_PAGER=/tmp/pwn.sh"], "target_argv": ["systemctl", "status", "sudo-safeguard.service"]},
         # Dangerous environment injections (including #20.4 attached -S, wrapped env, inline PATH)
         {"env_overrides": ["LD_PRELOAD=/tmp/evil.so"], "target_argv": ["id"]},
         {"env_overrides": ["LD_LIBRARY_PATH=/tmp/libs"], "target_argv": ["id"]},
@@ -158,19 +158,19 @@ def test_self_protection_blocks_symlink_to_protected_path(
     "req_kwargs",
     [
         {"target_argv": ["apt-get", "update"]},
-        {"target_argv": ["systemctl", "status", "sudo-guard.service"], "resolved_binary": "/usr/bin/systemctl"},
-        {"target_argv": ["systemctl", "is-active", "sudo-guard.service"], "resolved_binary": "/usr/bin/systemctl"},
-        {"target_argv": ["journalctl", "-u", "sudo-guard.service", "-n", "20", "--no-pager"], "resolved_binary": "/usr/bin/journalctl"},
-        {"target_argv": ["tail", "-n", "20", "/var/log/sudo-guard/decisions.jsonl"], "resolved_binary": "/usr/bin/tail"},
-        {"target_argv": ["cat", "/var/log/sudo-guard/decisions.jsonl"], "resolved_binary": "/usr/bin/cat"},
+        {"target_argv": ["systemctl", "status", "sudo-safeguard.service"], "resolved_binary": "/usr/bin/systemctl"},
+        {"target_argv": ["systemctl", "is-active", "sudo-safeguard.service"], "resolved_binary": "/usr/bin/systemctl"},
+        {"target_argv": ["journalctl", "-u", "sudo-safeguard.service", "-n", "20", "--no-pager"], "resolved_binary": "/usr/bin/journalctl"},
+        {"target_argv": ["tail", "-n", "20", "/var/log/sudo-safeguard/decisions.jsonl"], "resolved_binary": "/usr/bin/tail"},
+        {"target_argv": ["cat", "/var/log/sudo-safeguard/decisions.jsonl"], "resolved_binary": "/usr/bin/cat"},
         {"target_argv": ["ls", "/var/log/*"], "resolved_binary": "/usr/bin/ls"},
         {"sudo_flags": ["-e"], "target_argv": ["sudoedit", "/etc/nginx/sites-available/default"]},
         {"env_overrides": ["PYTHONPATH=/usr/lib/python3/dist-packages"], "target_argv": ["python3", "/usr/local/bin/app.py"]},
         {"env_overrides": ["LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu"], "target_argv": ["mytool"]},
         {"sudo_flags": ["--preserve-env=http_proxy"], "target_argv": ["apt-get", "update"]},
         {"target_argv": ["bash", "-c", "PATH=/usr/sbin:/usr/bin:/sbin:/bin apt-get update"]},
-        {"target_argv": ["cat", "-n", "/var/log/sudo-guard/decisions.jsonl"], "resolved_binary": "/usr/bin/cat"},
-        {"target_argv": ["grep", "-n", "ALLOW", "/var/log/sudo-guard/decisions.jsonl"], "resolved_binary": "/usr/bin/grep"},
+        {"target_argv": ["cat", "-n", "/var/log/sudo-safeguard/decisions.jsonl"], "resolved_binary": "/usr/bin/cat"},
+        {"target_argv": ["grep", "-n", "ALLOW", "/var/log/sudo-safeguard/decisions.jsonl"], "resolved_binary": "/usr/bin/grep"},
     ],
 )
 def test_self_protection_allows_benign_and_strict_readonly(

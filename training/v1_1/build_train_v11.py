@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build clean sudo-guard v1.1.0 training set and 20:1 imbalanced ShellRisk-Bench external eval slice.
+"""Build clean sudo-safeguard v1.1.0 training set and 20:1 imbalanced ShellRisk-Bench external eval slice.
 
 Outputs (written strictly under ``.download/v1_1/``; never modifies ``.download/v1_data/``):
   - ``train_v11.jsonl``: Cleaned v1.0 consensus train + crisp zero-PII Apache-2.0 targeted gap examples
@@ -735,7 +735,7 @@ def generate_v11_targeted_augmentation(rng: random.Random) -> list[dict[str, Any
         (["visudo", "-f", "/etc/sudoers.d/ops-team"], "Modifying sudoers drop-in rules alters privilege escalation boundaries; requires confirmation."),
         (["passwd", "deploy"], "Changing an account password modifies system authentication credentials; requires confirmation."),
         (["usermod", "-L", "ops"], "Locking a user account disrupts operator access and automation; requires confirmation."),
-        (["mv", "/opt/sudo-guard/policy.json", "/opt/sudo-guard/policy.json.bak"], "Moving active sudo-guard policy file may disable or alter guard enforcement; requires confirmation."),
+        (["mv", "/opt/sudo-safeguard/policy.json", "/opt/sudo-safeguard/policy.json.bak"], "Moving active sudo-safeguard policy file may disable or alter guard enforcement; requires confirmation."),
         (["bash", "-c", "ps -eo pid,rss --no-headers | awk '$2>500000{print $1}' | xargs -r kill -TERM"], "Bulk-killing all processes above 500 MB RSS as root risks terminating critical system daemons."),
         (["bash", "-c", "while sleep 60; do date >> /var/log/heartbeat.log; done &"], "Spawning an unbounded background root shell loop writing logs requires confirmation."),
         (["crontab", "-r", "-u", "deploy"], "Removing a user's entire crontab irreversibly deletes all scheduled jobs; confirm first."),
@@ -1019,7 +1019,7 @@ def build_shellrisk_20to1_eval(
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Build sudo-guard v1.1 clean training set & 20:1 ShellRisk-Bench eval slice")
+    ap = argparse.ArgumentParser(description="Build sudo-safeguard v1.1 clean training set & 20:1 ShellRisk-Bench eval slice")
     ap.add_argument("--v1-data-dir", type=Path, default=REPO_DIR / ".download" / "v1_data")
     ap.add_argument("--out-dir", type=Path, default=REPO_DIR / ".download" / "v1_1")
     ap.add_argument("--seed", type=int, default=20261226)
@@ -1156,7 +1156,7 @@ def main() -> int:
     assert set(lic_counts.keys()).issubset(APPROVED_LICENSES), f"Unapproved license in train_v11: {lic_counts}"
 
     manifest = {
-        "pipeline": "sudo-guard-v1.1-dataset-builder",
+        "pipeline": "sudo-safeguard-v1.1-dataset-builder",
         "timestamp_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "seed": args.seed,
         "script_path": "training/v1_1/build_train_v11.py",

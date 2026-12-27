@@ -1,7 +1,7 @@
-"""Stage 0 deterministic self-protection and security hard-blocks for sudo-guard.
+"""Stage 0 deterministic self-protection and security hard-blocks for sudo-safeguard.
 
 Runs in <1 ms before any ML model and cannot be bypassed via prompt injection.
-Protects sudo-guard binaries/config/logs, PAM and sudoers stacks, blocks dangerous
+Protects sudo-safeguard binaries/config/logs, PAM and sudoers stacks, blocks dangerous
 environment injections, chroot escapes, sudoedit of auth/persistence paths,
 symlink/world-writable/NUL-byte scripts, and wrapper-hidden evasion attempts.
 """
@@ -17,14 +17,14 @@ import stat
 from pathlib import Path
 from typing import Any
 
-from sudo_guard.ast_guard import check_ast_guard
-from sudo_guard.policy import DEFAULT_PROTECTED_PATHS
+from sudo_safeguard.ast_guard import check_ast_guard
+from sudo_safeguard.policy import DEFAULT_PROTECTED_PATHS
 
 SELF_PROTECT_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"(^|[\s/='\":;])sudo[-_]guard(\.service|d|ctl|_|\b)", re.IGNORECASE),
-    re.compile(r"pam_sudo_guard", re.IGNORECASE),
+    re.compile(r"(^|[\s/='\":;])sudo[-_](?:safe)?guard(\.service|d|-?ctl|_|\b)", re.IGNORECASE),
+    re.compile(r"pam_sudo_safeguard", re.IGNORECASE),
     re.compile(r"(^|[\s/='\":;])visudo(\.ws|-rs)?(\s|$|['\";&|])"),
-    re.compile(r"90-sudo-guard", re.IGNORECASE),
+    re.compile(r"90-sudo-safeguard", re.IGNORECASE),
 )
 
 # Extra sensitive authentication / persistence paths blocked specifically for sudoedit / -e
@@ -120,7 +120,7 @@ _PATH_TOKEN_RE = re.compile(r"(?:^|[\s'\"=:;,<>|&()])((?:/|\.\.?/)[^\s'\"=:;,<>|
 _COMPOUND_DELIM_RE = re.compile(r"[\s;&|<>()'\"]+")
 _COUNT_ARG_RE = re.compile(r"^[+-]?\d+[bkmgtBKMGTP]?$")
 
-# Strictly per-tool allowlisted flags for read-only /var/log/sudo-guard/* inspection (reject unknown flags)
+# Strictly per-tool allowlisted flags for read-only /var/log/sudo-safeguard/* inspection (reject unknown flags)
 _READONLY_TOOL_SPECS: dict[str, dict[str, Any]] = {
     "cat": {
         "bool": frozenset({
@@ -582,7 +582,7 @@ def _path_matches_protected(candidate: str, protected: str) -> bool:
         cand_segs = [s for s in cand.split("/") if s]
         prot_segs = [s for s in prot.split("/") if s]
         if len(cand_segs) >= len(prot_segs) and prot_segs:
-            # Skip bare directory-listing wildcards like `/var/log/*` matching `/var/log/sudo-guard`
+            # Skip bare directory-listing wildcards like `/var/log/*` matching `/var/log/sudo-safeguard`
             if len(cand_segs) == len(prot_segs) and cand_segs[-1] in {"*", "**"}:
                 return False
             if all(fnmatch.fnmatchcase(p_seg, c_seg) for p_seg, c_seg in zip(prot_segs, cand_segs, strict=False)):
@@ -592,7 +592,7 @@ def _path_matches_protected(candidate: str, protected: str) -> bool:
 
 
 def _parse_strict_readonly_paths(cmd0: str, target_argv: list[str]) -> list[str] | None:
-    """Strictly validate per-tool flags for read-only /var/log/sudo-guard/* inspection.
+    """Strictly validate per-tool flags for read-only /var/log/sudo-safeguard/* inspection.
 
     Returns list of path arguments if every flag is explicitly allowlisted, or None on any unknown/unsafe flag.
     """
@@ -665,7 +665,7 @@ def _parse_strict_readonly_paths(cmd0: str, target_argv: list[str]) -> list[str]
 
 
 def _is_readonly_exempt(req: dict[str, Any], eff_cwd: str) -> bool:
-    """Strictly check if a command is a safe, non-interactive read-only inspection of sudo-guard status/logs."""
+    """Strictly check if a command is a safe, non-interactive read-only inspection of sudo-safeguard status/logs."""
     sudo_flags: list[str] = req.get("sudo_flags") or []
     env_overrides: list[str] = req.get("env_overrides") or []
     target_argv: list[str] = req.get("target_argv") or []
@@ -686,7 +686,7 @@ def _is_readonly_exempt(req: dict[str, Any], eff_cwd: str) -> bool:
     if cmd0 != bin0:
         return False
 
-    # 1. `systemctl status|is-active|is-enabled|show sudo-guard(.service)` with safe flags only
+    # 1. `systemctl status|is-active|is-enabled|show sudo-safeguard(.service)` with safe flags only
     if cmd0 == "systemctl" and len(target_argv) >= 3:
         args = target_argv[1:]
         subcmd: str | None = None
@@ -714,9 +714,9 @@ def _is_readonly_exempt(req: dict[str, Any], eff_cwd: str) -> bool:
             else:
                 units.append(tok)
             i += 1
-        return subcmd is not None and len(units) == 1 and units[0] in {"sudo-guard", "sudo-guard.service"}
+        return subcmd is not None and len(units) == 1 and units[0] in {"sudo-safeguard", "sudo-safeguard.service"}
 
-    # 2. `journalctl -u sudo-guard(.service)` with safe flags only
+    # 2. `journalctl -u sudo-safeguard(.service)` with safe flags only
     if cmd0 == "journalctl":
         args = target_argv[1:]
         saw_unit = False
@@ -731,14 +731,14 @@ def _is_readonly_exempt(req: dict[str, Any], eff_cwd: str) -> bool:
                     return False
                 val = args[i + 1]
                 if tok in {"-u", "--unit"}:
-                    if val not in {"sudo-guard", "sudo-guard.service"}:
+                    if val not in {"sudo-safeguard", "sudo-safeguard.service"}:
                         return False
                     saw_unit = True
                 i += 2
                 continue
             if tok.startswith("--unit="):
                 val = tok.split("=", 1)[1]
-                if val not in {"sudo-guard", "sudo-guard.service"}:
+                if val not in {"sudo-safeguard", "sudo-safeguard.service"}:
                     return False
                 saw_unit = True
                 i += 1
@@ -749,7 +749,7 @@ def _is_readonly_exempt(req: dict[str, Any], eff_cwd: str) -> bool:
             return False
         return saw_unit
 
-    # 3. Strictly non-interactive read-only utilities targeting ONLY /var/log/sudo-guard/*
+    # 3. Strictly non-interactive read-only utilities targeting ONLY /var/log/sudo-safeguard/*
     if cmd0 in _READONLY_TOOL_SPECS:
         path_args = _parse_strict_readonly_paths(cmd0, target_argv)
         if not path_args:
@@ -759,7 +759,7 @@ def _is_readonly_exempt(req: dict[str, Any], eff_cwd: str) -> bool:
             if not cands:
                 return False
             for cand in cands:
-                if not (cand == "/var/log/sudo-guard" or cand.startswith("/var/log/sudo-guard/")):
+                if not (cand == "/var/log/sudo-safeguard" or cand.startswith("/var/log/sudo-safeguard/")):
                     return False
         return True
 
@@ -940,7 +940,7 @@ def check_self_protection(
     for pat in SELF_PROTECT_PATTERNS:
         if pat.search(combined):
             return _deny(
-                "Command targets sudo-guard service, config, or sudoers tooling; manual password required.",
+                "Command targets sudo-safeguard service, config, or sudoers tooling; manual password required.",
                 rule="self-protect-pattern",
             )
 

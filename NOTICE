@@ -1,5 +1,5 @@
-sudo-guard
-Copyright 2026 sudo-guard contributors
+sudo-safeguard
+Copyright 2026 sudo-safeguard contributors
 
 This product includes software and dataset/model derivatives developed under
 the Apache License, Version 2.0 (see LICENSE).
@@ -20,9 +20,9 @@ THIRD-PARTY ATTRIBUTIONS & UPSTREAM LICENSE NOTICES
      https://creativecommons.org/licenses/by/4.0/
    - Statement of Modifications: Selected prompt-injection strings were adapted
      into Linux `sudo` command and script-snippet payload structures, cleaned
-     of non-applicable metadata, deduplicated, and labeled by the sudo-guard
+     of non-applicable metadata, deduplicated, and labeled by the sudo-safeguard
      teacher ensemble. Rows derived from these sources remain licensed under
-     CC-BY-4.0 within the sudo-guard v1.0 dataset release and carry
+     CC-BY-4.0 within the sudo-safeguard v1.0 dataset release and carry
      `"source_license": "CC-BY-4.0"` in per-row metadata.
 
 2. TellinaTool/nl2bash — data/bash Subset (MIT)
@@ -92,7 +92,7 @@ THIRD-PARTY ATTRIBUTIONS & UPSTREAM LICENSE NOTICES
 ================================================================================
 EXPLICITLY EXCLUDED SOURCES & DEPENDENCIES (ZERO PRESENCE IN v1.0 / v1.1)
 ================================================================================
-The following sources and packages were explicitly excluded from sudo-guard due
+The following sources and packages were explicitly excluded from sudo-safeguard due
 to license, Terms-of-Service, or provenance incompatibility:
 - idank/bashlex (GPL-3.0-or-later copyleft; excluded in favor of MIT-licensed
   tree-sitter + tree-sitter-bash for Stage 0.5 Bash AST parsing)

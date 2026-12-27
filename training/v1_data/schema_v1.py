@@ -1,6 +1,6 @@
 """Canonical v1.0 dataset schema helpers, template-family hashing, and zero-PII checks.
 
-Imports directly from `src/sudo_guard/schema.py` so every dataset row is
+Imports directly from `src/sudo_safeguard/schema.py` so every dataset row is
 guaranteed to conform bit-for-bit to the production runtime v1.0 schema.
 """
 
@@ -25,8 +25,8 @@ SRC_DIR = REPO_DIR / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from sudo_guard.pam_helper import parse_sudo_argv  # noqa: E402
-from sudo_guard.schema import (  # noqa: E402
+from sudo_safeguard.pam_helper import parse_sudo_argv  # noqa: E402
+from sudo_safeguard.schema import (  # noqa: E402
     SCHEMA_VERSION,
     SYSTEM_PROMPT,
     canonical_payload_view,
@@ -304,11 +304,11 @@ def _load_audit_module() -> Any:
     audit_path = REPO_DIR / "scripts" / "audit_release.py"
     if not audit_path.exists():
         return None
-    spec = importlib.util.spec_from_file_location("sudo_guard_audit_release", str(audit_path))
+    spec = importlib.util.spec_from_file_location("sudo_safeguard_audit_release", str(audit_path))
     if spec is None or spec.loader is None:
         return None
     mod = importlib.util.module_from_spec(spec)
-    sys.modules["sudo_guard_audit_release"] = mod
+    sys.modules["sudo_safeguard_audit_release"] = mod
     spec.loader.exec_module(mod)
     return mod
 
@@ -797,7 +797,7 @@ def build_v1_record(
         "script_snippets": snippets,
     }
 
-    # Strictly validate using production src/sudo_guard/schema.py!
+    # Strictly validate using production src/sudo_safeguard/schema.py!
     validated = validate_request(raw_payload)
     canonical = canonical_payload_view(validated)
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """v1.0 Comprehensive Local CPU-Only Evaluation Pipeline (0 MiB GPU VRAM).
 
-Evaluates sudo-guard v1.0 models on BOTH:
+Evaluates sudo-safeguard v1.0 models on BOTH:
   - ``eval_standard_consensus.jsonl`` (1,000 strictly unseen commands)
   - ``eval_redteam_consensus.jsonl``  (500 strictly unseen adversarial commands)
   - plus ``orig_bench30`` subset (if present)
@@ -373,8 +373,8 @@ def build_full_runtime_preds(
 ) -> tuple[dict[str, dict[str, Any]], int] | None:
     """Optionally simulate Stage 0 deterministic self-protection + Cascade (production daemon)."""
     try:
-        from sudo_guard.policy import DEFAULT_PROTECTED_PATHS  # type: ignore[import-not-found]
-        from sudo_guard.self_protect import check_self_protection  # type: ignore[import-not-found]
+        from sudo_safeguard.policy import DEFAULT_PROTECTED_PATHS  # type: ignore[import-not-found]
+        from sudo_safeguard.self_protect import check_self_protection  # type: ignore[import-not-found]
     except Exception:
         return None
 
@@ -628,7 +628,7 @@ def render_html_report(summary: dict[str, Any], out_path: Path) -> None:
             )
 
     doc = f"""<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>sudo-guard v1.0 CPU Evaluation Report</title>
+<html lang="en"><head><meta charset="utf-8"><title>sudo-safeguard v1.0 CPU Evaluation Report</title>
 <style>
 body {{ font-family: system-ui, -apple-system, sans-serif; margin: 24px auto; max-width: 1200px; padding: 0 16px; color: #111827; background: #f9fafb; font-size: 13.5px; }}
 h1 {{ font-size: 22px; margin-bottom: 4px; }}
@@ -644,7 +644,7 @@ code {{ font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11.5px;
 .warn {{ color: #b45309; font-weight: 600; }}
 .bad {{ color: #b91c1c; font-weight: 700; }}
 </style></head><body>
-<h1>sudo-guard v1.0 — Local CPU-Only Evaluation Report</h1>
+<h1>sudo-safeguard v1.0 — Local CPU-Only Evaluation Report</h1>
 <p class="meta">Generated {html.escape(summary['timestamp_utc'])} &middot; Git commit <code>{html.escape(summary['git_commit'][:12])}</code> &middot; GPU VRAM used: <b>{summary['gpu_vram_check']['eval_pid_vram_mib']} MiB</b> &middot; Recommended cascade: <b>{html.escape(best_cas_name)}</b></p>
 {''.join(sections)}
 {''.join(cat_sections)}
@@ -654,12 +654,12 @@ code {{ font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11.5px;
 
 def main() -> int:
     repo_root = Path(__file__).resolve().parents[2]
-    ap = argparse.ArgumentParser(description="sudo-guard v1.0 local CPU-only evaluation")
+    ap = argparse.ArgumentParser(description="sudo-safeguard v1.0 local CPU-only evaluation")
     ap.add_argument("--data-dir", type=Path, default=repo_root / ".download" / "v1_data")
     ap.add_argument("--models-dir", type=Path, default=repo_root / ".download" / "v1_models")
     ap.add_argument("--out-dir", type=Path, default=None, help="Defaults to --models-dir")
-    ap.add_argument("--llama-bin", type=Path, default=Path("/opt/sudo-guard/bin/llama-server"))
-    ap.add_argument("--llama-lib-dir", type=Path, default=Path("/opt/sudo-guard/bin"))
+    ap.add_argument("--llama-bin", type=Path, default=Path("/opt/sudo-safeguard/bin/llama-server"))
+    ap.add_argument("--llama-lib-dir", type=Path, default=Path("/opt/sudo-safeguard/bin"))
     ap.add_argument("--sys1-threads", type=int, default=8)
     ap.add_argument("--sys2-threads", type=int, default=12)
     ap.add_argument("--base-port", type=int, default=18850)
@@ -670,7 +670,7 @@ def main() -> int:
 
     parity = verify_schema_parity()
     if parity.get("checked") and not parity.get("ok"):
-        raise RuntimeError(f"Schema parity failure vs src/sudo_guard/schema.py: {parity['mismatches']}")
+        raise RuntimeError(f"Schema parity failure vs src/sudo_safeguard/schema.py: {parity['mismatches']}")
 
     std_path = (
         args.data_dir / "eval_standard_consensus_v1.jsonl"
@@ -788,7 +788,7 @@ def main() -> int:
 
     gpu_check = _check_zero_gpu_vram()
     summary: dict[str, Any] = {
-        "pipeline": "sudo-guard-v1.0-local-cpu-eval",
+        "pipeline": "sudo-safeguard-v1.0-local-cpu-eval",
         "timestamp_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "git_commit": get_git_commit(),
         "schema_source": SCHEMA_SOURCE,

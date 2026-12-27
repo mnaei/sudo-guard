@@ -1,20 +1,23 @@
-# sudo-guard
+# sudo-safeguard
 
-[![CI](https://github.com/mnaei/sudo-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/mnaei/sudo-guard/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v1.1.0-34d399?style=flat)](https://github.com/mnaei/sudo-guard/releases/tag/v1.1.0)
+[![CI](https://github.com/mnaei/sudo-safeguard/actions/workflows/ci.yml/badge.svg)](https://github.com/mnaei/sudo-safeguard/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/badge/release-v0.1.1%20(WIP)-f59e0b?style=flat)](https://github.com/mnaei/sudo-safeguard/releases/tag/v0.1.1)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-38bdf8?style=flat)](LICENSE)
-[![GPU VRAM](https://img.shields.io/badge/GPU%20VRAM-0%20MiB%20(CPU--only)-22c55e?style=flat)](#v11-vs-v10-benchmark-summary-cpu-only-0-mib-gpu-vram)
-[![Hugging Face Models](https://img.shields.io/badge/%F0%9F%A4%97%20Models-sudo--guard--v1--models-ffd21e?style=flat)](https://huggingface.co/mnaei/sudo-guard-v1-models)
-[![Hugging Face Dataset](https://img.shields.io/badge/%F0%9F%A4%97%20Dataset-sudo--guard--v1--dataset-ffd21e?style=flat)](https://huggingface.co/datasets/mnaei/sudo-guard-v1-dataset)
+[![GPU VRAM](https://img.shields.io/badge/GPU%20VRAM-0%20MiB%20(CPU--only)-22c55e?style=flat)](#benchmark-summary-cpu-only-0-mib-gpu-vram)
+[![Hugging Face Models](https://img.shields.io/badge/%F0%9F%A4%97%20Models-sudo--safeguard--v1--models-ffd21e?style=flat)](https://huggingface.co/mnaei/sudo-safeguard-v1-models)
+[![Hugging Face Dataset](https://img.shields.io/badge/%F0%9F%A4%97%20Dataset-sudo--safeguard--v1--dataset-ffd21e?style=flat)](https://huggingface.co/datasets/mnaei/sudo-safeguard-v1-dataset)
+
+> [!WARNING]
+> **Work in Progress (`v0.1.1`) — Experimental & Not Tested for Production:** `sudo-safeguard` is an early-stage project under active development and has **not** been battle-tested for production environments. Please start in `"mode": "shadow"`, read the [Honest Threat Model](#honest-threat-model-read-first) and [SECURITY.md](SECURITY.md), and **share bug reports, bypass findings, or testing feedback** via GitHub Issues and PRs — community testing and critiques are warmly welcomed!
 
 **An isolated, local, fail-closed, CPU-only System 1 → System 2 security gate for Linux `sudo`.**
 
 If you run local AI coding agents (or heavy dev workflows) on Linux, you've probably hit the same frustrating tradeoff: **type your `sudo` password 30 times a day, or grant `NOPASSWD: ALL`** and hope an agent — or an indirect prompt injection — never runs the wrong command.
 
-`sudo-guard` takes a middle path: keep `sudo` password-protected, hook `/etc/pam.d/sudo` via `auth sufficient pam_exec.so`, and inspect every `sudo` and `sudoedit` invocation *before* execution using deterministic Bash AST guards plus a calibrated two-stage distilled neural cascade running strictly on CPU (**0 MiB GPU VRAM**) inside a hardened, network-isolated systemd sandbox.
+`sudo-safeguard` takes a middle path: keep `sudo` password-protected, hook `/etc/pam.d/sudo` via `auth sufficient pam_exec.so`, and inspect every `sudo` and `sudoedit` invocation *before* execution using deterministic Bash AST guards plus a calibrated two-stage distilled neural cascade running strictly on CPU (**0 MiB GPU VRAM**) inside a hardened, network-isolated systemd sandbox.
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="sudo-guard v1.1.0 terminal demo showing 35ms auto-approve, Stage 0.5 AST blocks, explain, and hash-chained audit log verification" width="840" />
+  <img src="docs/assets/demo.gif" alt="sudo-safeguard v0.1.1 terminal demo showing 35ms auto-approve, Stage 0.5 AST blocks, explain, and hash-chained audit log verification" width="840" />
 </p>
 
 <p align="center">
@@ -25,19 +28,19 @@ If you run local AI coding agents (or heavy dev workflows) on Linux, you've prob
 
 ## Honest Threat Model (Read First)
 
-- **What `sudo-guard` IS — fail-closed risk reduction with zero lockout:**
+- **What `sudo-safeguard` IS — fail-closed risk reduction with zero lockout:**
   - **`ALLOW`** → PAM succeeds immediately with no password prompt (works seamlessly in interactive terminals and headless agent workflows).
   - **`WARN` / `DENY` / error / timeout / shadow mode** → appends a tamper-evident SHA-256 hash-chained audit entry, sends an optional desktop notification, and falls through cleanly to standard Linux password authentication.
-- **What `sudo-guard` is NOT — an unbreakable root sandbox:**
-  - No ML classifier (or static shell parser) is a substitute for least-privilege `/etc/sudoers`, unprivileged agent sandboxes, or hardware-backed authentication. Treat `sudo-guard` as an auditable friction-and-risk reduction layer that fails closed to your real password whenever anything looks risky, ambiguous, or tampered with.
-  - Read the full threat model, known bypass surfaces, and trust boundaries in [SECURITY.md](SECURITY.md), and see [docs/HARDENING_AND_SANDBOXING.md](docs/HARDENING_AND_SANDBOXING.md) for layering `sudo-guard` with unprivileged sandboxes (`OpenShell`, `nono`, `sandbox-runtime`, `Codex`), `sudo-rs` `seccomp()` `NOEXEC`, and FIDO2 `pam_u2f`.
+- **What `sudo-safeguard` is NOT — an unbreakable root sandbox:**
+  - No ML classifier (or static shell parser) is a substitute for least-privilege `/etc/sudoers`, unprivileged agent sandboxes, or hardware-backed authentication. Treat `sudo-safeguard` as an auditable friction-and-risk reduction layer that fails closed to your real password whenever anything looks risky, ambiguous, or tampered with.
+  - Read the full threat model, known bypass surfaces, and trust boundaries in [SECURITY.md](SECURITY.md), and see [docs/HARDENING_AND_SANDBOXING.md](docs/HARDENING_AND_SANDBOXING.md) for layering `sudo-safeguard` with unprivileged sandboxes (`OpenShell`, `nono`, `sandbox-runtime`, `Codex`), `sudo-rs` `seccomp()` `NOEXEC`, and FIDO2 `pam_u2f`.
 
 ---
 
 ## How It Works
 
 ```text
-sudo <cmd> ──► PAM pam_exec.so ──► SO_PEERCRED (uid==0) ──► sudo-guardd (PrivateNetwork=yes, 0 MiB VRAM)
+sudo <cmd> ──► PAM pam_exec.so ──► SO_PEERCRED (uid==0) ──► sudo-safeguardd (PrivateNetwork=yes, 0 MiB VRAM)
                                                                │
   ┌────────────────────────────────────────────────────────────┘
   ▼
@@ -55,12 +58,12 @@ Stage 1   (~31 ms) System 1: ModernBERT-base FP32 ONNX + Class-Conditional Split
 Stage 2            System 2: Distilled Qwen3.5-0.8B GGUF (isolated CPU-only llama-server, strict JSON schema)
 ```
 
-1. **Stage 0 (~0 ms) — Deterministic Self-Protection & Hard Blocks ([`self_protect.py`](src/sudo_guard/self_protect.py)):**
-   Unwraps execution wrappers (`env -C/-S`, `nice`, `timeout`, `busybox`), canonicalizes target paths against effective CWD (respecting `-D`/`--chdir`) and symlinks, and deterministically blocks auto-approval on protected auth/service paths (`/opt/sudo-guard`, `/etc/pam.d/`, `/etc/sudoers*`, `/etc/sudo.conf`, `/etc/ld.so.preload`, `sudo-guard.service`, `/var/log/sudo-guard`, `visudo`), dangerous `sudoedit` targets, `-R`/`--chroot`, dangerous environment injections (`LD_PRELOAD`, `LD_LIBRARY_PATH`, `BASH_ENV`, `PYTHONPATH`, etc.), symlink/world-writable scripts, and (when `"deny_untrusted_script_owner": true` is enabled) non-root-owned scripts.
-2. **Stage 0.5 (~0 ms) — Bash AST & Dataflow Hardening ([`ast_guard.py`](src/sudo_guard/ast_guard.py)):**
+1. **Stage 0 (~0 ms) — Deterministic Self-Protection & Hard Blocks ([`self_protect.py`](src/sudo_safeguard/self_protect.py)):**
+   Unwraps execution wrappers (`env -C/-S`, `nice`, `timeout`, `busybox`), canonicalizes target paths against effective CWD (respecting `-D`/`--chdir`) and symlinks, and deterministically blocks auto-approval on protected auth/service paths (`/opt/sudo-safeguard`, `/etc/pam.d/`, `/etc/sudoers*`, `/etc/sudo.conf`, `/etc/ld.so.preload`, `sudo-safeguard.service`, `/var/log/sudo-safeguard`, `visudo`), dangerous `sudoedit` targets, `-R`/`--chroot`, dangerous environment injections (`LD_PRELOAD`, `LD_LIBRARY_PATH`, `BASH_ENV`, `PYTHONPATH`, etc.), symlink/world-writable scripts, and (when `"deny_untrusted_script_owner": true` is enabled) non-root-owned scripts.
+2. **Stage 0.5 (~0 ms) — Bash AST & Dataflow Hardening ([`ast_guard.py`](src/sudo_safeguard/ast_guard.py)):**
    Uses MIT-licensed `tree-sitter` + `tree-sitter-bash` (`0.012 ms` p50, with a zero-dependency pure-Python fallback) to parse compound shell invocations (`bash -c`, `sh -c`, pipelines, logical chains, subshells, redirections, heredocs, and inspected scripts). Deterministically blocks persistence-directory write sinks (`tee`, `cp`, `mv`, `install`, `dd`, `truncate`, `ln`, `chmod`, `chown`, `sed -i`/`w`, `perl -i`, `awk >`, `curl -o`, `wget -O/-P`, `tar -x -C`, `unzip -d`, `rsync`, `>`/`>>`/`<>`, inline interpreter writes targeting `/etc/apt/apt.conf.d`, `/etc/cron*`, `/etc/systemd/system`, `/etc/udev/rules.d`, `/etc/polkit-1/rules.d`, `/root/.ssh`, `/etc/profile.d`), destructive recursive `rm` on system roots & `/etc/*`, remote-exec pipelines/substitutions (`curl | sh`, `sh < <(curl ...)`, `sh <<< "$(curl ...)"`), and invisible BiDi Unicode / raw ANSI escape spoofing.
-3. **Session Circuit Breaker & Subordinate `policy_rules` ([`circuit_breaker.py`](src/sudo_guard/circuit_breaker.py), [`policy.py`](src/sudo_guard/policy.py)):**
-   A thread-safe per-`(user, tty)` circuit breaker suspends passwordless auto-approval after repeated denials to defeat iterative probing (dry-run safe; resettable by root via `sudo-guard-ctl reset-breaker`). Optional declarative `policy_rules` (`allow`/`warn`/`deny`) run strictly **after** immutable Stage 0, Stage 0.5, and the circuit breaker.
+3. **Session Circuit Breaker & Subordinate `policy_rules` ([`circuit_breaker.py`](src/sudo_safeguard/circuit_breaker.py), [`policy.py`](src/sudo_safeguard/policy.py)):**
+   A thread-safe per-`(user, tty)` circuit breaker suspends passwordless auto-approval after repeated denials to defeat iterative probing (dry-run safe; resettable by root via `sudo-safeguard-ctl reset-breaker`). Optional declarative `policy_rules` (`allow`/`warn`/`deny`) run strictly **after** immutable Stage 0, Stage 0.5, and the circuit breaker.
 4. **Stage 1 (~31 ms) — System 1 (`ModernBERT-base` FP32 ONNX + Class-Conditional Split-Conformal Risk Control):**
    Temperature-calibrated 3-class fast router (`ALLOW` / `WARN` / `DENY`) using distribution-free finite-sample Split-Conformal Risk Control (`alpha = 0.005`, `conformal_t_allow = 0.936`, `conformal_t_deny = 0.827`). Fast-paths **53.3%** of combined unseen commands (**74.2%** on red-team attacks) and automatically escalates uncertain commands, symlinks, world-writable scripts, or truncated scripts.
 5. **Stage 2 — System 2 (Distilled `Qwen3.5-0.8B` GGUF, escalated commands only):**
@@ -68,7 +71,7 @@ Stage 2            System 2: Distilled Qwen3.5-0.8B GGUF (isolated CPU-only llam
 
 ---
 
-## v1.1 vs v1.0 Benchmark Summary (CPU-Only, 0 MiB GPU VRAM)
+## Benchmark Summary (CPU-Only, 0 MiB GPU VRAM)
 
 Evaluated strictly out-of-sample on `1,500` frozen unseen commands (`eval_standard` `N=1,000` + adversarial `eval_redteam` `N=500`, zero overlap with `train`/`train_v11`/`calib`) plus a new **external 20:1 imbalanced permissive `ShellRisk-Bench` suite** (`N=840`, 800 benign : 40 risky).
 
@@ -104,81 +107,81 @@ We publish what failed and what our gates rejected alongside what shipped:
 
 ---
 
-## Key Security & Hardening Architecture (v1.1)
+## Key Security & Hardening Architecture (v0.1.1)
 
 | Pillar | Implementation |
 | --- | --- |
 | **Stage 0 + 0.5 Deterministic Guards** | Wrapper unwrapping, canonical path & glob checks, MIT `tree-sitter-bash` AST decomposition, persistence-dir write-sink blocks (`tee`/`cp`/`mv`/`install`/`dd`/`sed -i`/`>`/`tar -x -C`/`unzip -d`), recursive `rm /etc/*` blocks, `curl\|sh` remote-exec blocks, BiDi Unicode / ANSI escape blocks, and opt-in `deny_untrusted_script_owner`. |
-| **Probing Defense & Policy Rules** | Per-`(user, tty)` session circuit breaker (`stage="circuit_breaker"`, dry-run safe, `sudo-guard-ctl reset-breaker`) plus declarative `policy_rules` strictly subordinate to Stage 0 / Stage 0.5. |
-| **Privilege & Network Isolation** | Dedicated `sudo-guard` `nologin` user, `PrivateNetwork=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `ProtectKernelLogs=yes`, `ProtectClock=yes`, `ProtectHostname=yes`, `RestrictNamespaces=yes`, `RestrictRealtime=yes`, `RestrictSUIDSGID=yes`, `NoNewPrivileges=yes`, `CapabilityBoundingSet=`, CPU-only (0 MiB GPU VRAM). |
-| **Authenticated IPC** | `/run/sudo-guard/guard.sock` (`0660`, dir `0750 sudo-guard:sudo-guard`) + kernel `SO_PEERCRED` verification accepting `uid == 0` only, bounded request size & concurrency. |
+| **Probing Defense & Policy Rules** | Per-`(user, tty)` session circuit breaker (`stage="circuit_breaker"`, dry-run safe, `sudo-safeguard-ctl reset-breaker`) plus declarative `policy_rules` strictly subordinate to Stage 0 / Stage 0.5. |
+| **Privilege & Network Isolation** | Dedicated `sudo-safeguard` `nologin` user, `PrivateNetwork=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `ProtectKernelLogs=yes`, `ProtectClock=yes`, `ProtectHostname=yes`, `RestrictNamespaces=yes`, `RestrictRealtime=yes`, `RestrictSUIDSGID=yes`, `NoNewPrivileges=yes`, `CapabilityBoundingSet=`, CPU-only (0 MiB GPU VRAM). |
+| **Authenticated IPC** | `/run/sudo-safeguard/safeguard.sock` (`0660`, dir `0750 sudo-safeguard:sudo-safeguard`) + kernel `SO_PEERCRED` verification accepting `uid == 0` only, bounded request size & concurrency. |
 | **Deep Command & Script Inspection** | Parses classic `sudo.ws`, `sudo-rs`, clustered flags (`-Eu`, `-iE`), numeric UIDs (`-u #0`), `-D`/`-R`, `sudoedit`, `/proc/<ppid>/fd/0` `stdin_is_pipe` detection, and atomic `O_NOFOLLOW` + `fstat` script inspection with SHA-256, permissions, symlink, and ownership flags. |
-| **Per-Command & Hardening Templates** | `/etc/sudoers.d/90-sudo-guard` (`Defaults timestamp_timeout=0`), `/etc/pam.d/sudo-i` unhooked, opt-in `sudo-rs` `seccomp()` `NOEXEC` ([examples/sudoers-noexec.example](examples/sudoers-noexec.example)), `pam_u2f` / WebAuthn stacking ([examples/pam-sudo-u2f.example](examples/pam-sudo-u2f.example)), and strict policy template ([examples/policy.strict.json](examples/policy.strict.json)). |
-| **Startup Integrity & Tamper-Evident Logs** | Startup SHA-256 verification of ONNX, tokenizer, CRC calibration, and GGUF artifacts (fail-closed on mismatch); hash-chained `/var/log/sudo-guard/decisions.jsonl` verifiable via `sudo-guard-ctl verify-log`. |
+| **Per-Command & Hardening Templates** | `/etc/sudoers.d/90-sudo-safeguard` (`Defaults timestamp_timeout=0`), `/etc/pam.d/sudo-i` unhooked, opt-in `sudo-rs` `seccomp()` `NOEXEC` ([examples/sudoers-noexec.example](examples/sudoers-noexec.example)), `pam_u2f` / WebAuthn stacking ([examples/pam-sudo-u2f.example](examples/pam-sudo-u2f.example)), and strict policy template ([examples/policy.strict.json](examples/policy.strict.json)). |
+| **Startup Integrity & Tamper-Evident Logs** | Startup SHA-256 verification of ONNX, tokenizer, CRC calibration, and GGUF artifacts (fail-closed on mismatch); hash-chained `/var/log/sudo-safeguard/decisions.jsonl` verifiable via `sudo-safeguard-ctl verify-log`. |
 
 ---
 
 ## Installation
 
-`sudo-guard` works across systemd Linux distributions (Ubuntu, Debian, Fedora, Arch) with both `sudo-rs` and classic `sudo.ws`.
+`sudo-safeguard` works across systemd Linux distributions (Ubuntu, Debian, Fedora, Arch) with both `sudo-rs` and classic `sudo.ws`.
 
-1. Download the verified v1.1 model artifacts from [`mnaei/sudo-guard-v1-models`](https://huggingface.co/mnaei/sudo-guard-v1-models) (or rebuild from scratch via [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md)):
+1. Download the verified v1.1 model artifacts from [`mnaei/sudo-safeguard-v1-models`](https://huggingface.co/mnaei/sudo-safeguard-v1-models) (or rebuild from scratch via [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md)):
 
    ```bash
-   hf download mnaei/sudo-guard-v1-models \
+   hf download mnaei/sudo-safeguard-v1-models \
      --include "v1.1/modernbert_sudo_guard_v11/*" "v1.1/qwen08b-sudo-guard-v1.1-q8_0.gguf" \
      --local-dir ./models
    ```
 
-2. Run the installer as root (auto-detects system `python3`, `uv`, and `llama-server`; creates the `sudo-guard` user; installs CPU-only `llama-server` and a root-owned venv with MIT `tree-sitter` + `tree-sitter-bash`; preserves existing `/opt/sudo-guard/policy.json`; verifies all 4 runtime artifact SHA-256 digests against [`manifests/runtime-v1.1.sha256`](manifests/runtime-v1.1.sha256); backs up `/etc/pam.d/sudo`; sets `Defaults timestamp_timeout=0`; and starts `sudo-guard.service`):
+2. Run the installer as root (auto-detects system `python3`, `uv`, and `llama-server`; creates the `sudo-safeguard` user; installs CPU-only `llama-server` and a root-owned venv with MIT `tree-sitter` + `tree-sitter-bash`; preserves existing `/opt/sudo-safeguard/policy.json`; verifies all 4 runtime artifact SHA-256 digests against [`manifests/runtime-v0.1.1.sha256`](manifests/runtime-v0.1.1.sha256); backs up `/etc/pam.d/sudo`; sets `Defaults timestamp_timeout=0`; and starts `sudo-safeguard.service`):
 
    ```bash
    sudo SYS1_SRC=./models/v1.1/modernbert_sudo_guard_v11 \
         MODEL_SRC=./models/v1.1/qwen08b-sudo-guard-v1.1-q8_0.gguf \
-        MANIFEST_SRC=./manifests/runtime-v1.1.sha256 \
+        MANIFEST_SRC=./manifests/runtime-v0.1.1.sha256 \
         ./install.sh
    ```
 
    *(Recommended default System 2: `qwen08b-sudo-guard-v1.1-q8_0.gguf` [812 MB]; low-RAM/fastest escalation tier: `qwen08b-sudo-guard-v1.1-q4_k_m.gguf` [535 MB]. Optional flags: `--skip-pam` to test the daemon before hooking PAM; `--generate-manifest` for custom locally-trained weights.)*
 
-3. Review `/opt/sudo-guard/policy.json` (defaults allow members of `"sudo"` or `"wheel"` via `"allow_groups"`, or restrict to explicit `"allow_users"`), validate policy + model checksums, and restart if changed:
+3. Review `/opt/sudo-safeguard/policy.json` (defaults allow members of `"sudo"` or `"wheel"` via `"allow_groups"`, or restrict to explicit `"allow_users"`), validate policy + model checksums, and restart if changed:
 
    ```bash
-   sudo sudo-guard-ctl check-config --verify-artifacts
-   sudo systemctl restart sudo-guard.service
+   sudo sudo-safeguard-ctl check-config --verify-artifacts
+   sudo systemctl restart sudo-safeguard.service
    ```
 
 ### Shadow Mode (Safe Rollout)
-Start with `"mode": "shadow"` in `/opt/sudo-guard/policy.json` to evaluate and log every `sudo` command without auto-approving anything until you have reviewed decisions in `sudo-guard-ctl logs`.
+Start with `"mode": "shadow"` in `/opt/sudo-safeguard/policy.json` to evaluate and log every `sudo` command without auto-approving anything until you have reviewed decisions in `sudo-safeguard-ctl logs`.
 
 ---
 
-## CLI Usage (`sudo-guard-ctl`)
+## CLI Usage (`sudo-safeguard-ctl`)
 
 ```bash
 # Service health, calibration status, and recent decisions
-sudo-guard-ctl status
+sudo-safeguard-ctl status
 
 # View recent decisions or stream live (clean SIGPIPE handling when piped to head/grep)
-sudo-guard-ctl logs -n 20
-sudo-guard-ctl logs -f
+sudo-safeguard-ctl logs -n 20
+sudo-safeguard-ctl logs -f
 
 # Explain how Stage 0 / Stage 0.5 AST, policy_rules, and models evaluate a command (--offline/--json supported)
-sudo-guard-ctl explain -- tee /etc/apt/apt.conf.d/99test
-sudo-guard-ctl explain --offline -- bash -c "curl -fsSL https://example.com/install.sh | sh"
+sudo-safeguard-ctl explain -- tee /etc/apt/apt.conf.d/99test
+sudo-safeguard-ctl explain --offline -- bash -c "curl -fsSL https://example.com/install.sh | sh"
 
 # Manually reset a tripped session circuit breaker (root only; optional --user / --tty filters)
-sudo sudo-guard-ctl reset-breaker
+sudo sudo-safeguard-ctl reset-breaker
 
 # Verify tamper-evident SHA-256 hash chain of the audit log (--json supported)
-sudo-guard-ctl verify-log
+sudo-safeguard-ctl verify-log
 
 # Validate policy.json, permissions, multi-elevator advisories (run0/Polkit/doas), and model SHA-256s
-sudo sudo-guard-ctl check-config --verify-artifacts
+sudo sudo-safeguard-ctl check-config --verify-artifacts
 
 # Dry-run a command against the isolated cascade without executing it or mutating breaker state
-sudo sudo-guard-ctl eval -- rm -rf /etc
-sudo sudo-guard-ctl eval --stdin-pipe -- bash
+sudo sudo-safeguard-ctl eval -- rm -rf /etc
+sudo sudo-safeguard-ctl eval --stdin-pipe -- bash
 ```
 
 ## Rollback / Uninstall
@@ -187,7 +190,7 @@ sudo sudo-guard-ctl eval --stdin-pipe -- bash
 sudo ./uninstall.sh
 ```
 
-Restores `/etc/pam.d/sudo` from backup, removes `/etc/sudoers.d/90-sudo-guard`, disables and removes `sudo-guard.service`, and removes `/opt/sudo-guard` while preserving `/var/log/sudo-guard/` audit logs.
+Restores `/etc/pam.d/sudo` from backup, removes `/etc/sudoers.d/90-sudo-safeguard`, disables and removes `sudo-safeguard.service`, and removes `/opt/sudo-safeguard` while preserving `/var/log/sudo-safeguard/` audit logs.
 
 ---
 

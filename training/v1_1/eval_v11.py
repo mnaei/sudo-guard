@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sudo-guard v1.1.0 Comprehensive Local CPU-Only Evaluation Pipeline (0 MiB GPU VRAM).
+"""sudo-safeguard v1.1.0 Comprehensive Local CPU-Only Evaluation Pipeline (0 MiB GPU VRAM).
 
 Head-to-head v1.0 vs v1.1 evaluation strictly on CPU (CUDA_VISIBLE_DEVICES="", nice -n 10):
   1. Strictly unseen 1,500-command internal benchmark (unchanged v1.0 splits!):
@@ -384,15 +384,15 @@ def build_full_runtime_preds(
 ) -> tuple[dict[str, dict[str, Any]], dict[str, int]] | None:
     """Simulate production v1.1 runtime Stage 0 (self_protect) + Stage 0.5 (ast_guard) + Cascade."""
     try:
-        from sudo_guard.policy import DEFAULT_PROTECTED_PATHS  # type: ignore[import-not-found]
-        from sudo_guard.self_protect import check_self_protection  # type: ignore[import-not-found]
+        from sudo_safeguard.policy import DEFAULT_PROTECTED_PATHS  # type: ignore[import-not-found]
+        from sudo_safeguard.self_protect import check_self_protection  # type: ignore[import-not-found]
     except Exception:
         return None
 
     ast_check = None
     if include_ast:
         try:
-            from sudo_guard.ast_guard import check_ast_guard  # type: ignore[import-not-found]
+            from sudo_safeguard.ast_guard import check_ast_guard  # type: ignore[import-not-found]
 
             ast_check = check_ast_guard
         except Exception:
@@ -696,7 +696,7 @@ def render_html_report(summary: dict[str, Any], out_path: Path) -> None:
                     f"<td><code>{row.get('mean_ms', 0):.0f} / {row.get('p50_ms', 0):.0f} / {row.get('p95_ms', 0):.0f} ms</code></td></tr>"
                 )
         sections.append(
-            "<div class='panel'><h2>Head-to-Head: sudo-guard v1.0 vs v1.1.0 (Identical Strictly Unseen Splits)</h2>"
+            "<div class='panel'><h2>Head-to-Head: sudo-safeguard v1.0 vs v1.1.0 (Identical Strictly Unseen Splits)</h2>"
             "<table><thead><tr><th>Configuration</th><th>Binary Acc</th><th>3-Class Acc</th>"
             "<th>Threat Recall</th><th>DENY Miss</th><th>WARN Recall</th><th>Benign Acc</th>"
             "<th>CPU mean/p50/p95</th></tr></thead><tbody>" + "".join(h_rows) + "</tbody></table></div>"
@@ -743,7 +743,7 @@ def render_html_report(summary: dict[str, Any], out_path: Path) -> None:
         )
 
     doc = f"""<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>sudo-guard v1.1.0 CPU Evaluation Report</title>
+<html lang="en"><head><meta charset="utf-8"><title>sudo-safeguard v1.1.0 CPU Evaluation Report</title>
 <style>
 body {{ font-family: system-ui, -apple-system, sans-serif; margin: 24px auto; max-width: 1260px; padding: 0 16px; color: #111827; background: #f9fafb; font-size: 13.5px; }}
 h1 {{ font-size: 22px; margin-bottom: 4px; }}
@@ -758,7 +758,7 @@ code {{ font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11.5px;
 .warn {{ color: #b45309; font-weight: 600; }}
 .bad {{ color: #b91c1c; font-weight: 700; }}
 </style></head><body>
-<h1>sudo-guard v1.1.0 — Head-to-Head Local CPU-Only Evaluation Report</h1>
+<h1>sudo-safeguard v1.1.0 — Head-to-Head Local CPU-Only Evaluation Report</h1>
 <p class="meta">Generated {html.escape(summary['timestamp_utc'])} &middot; Git commit <code>{html.escape(summary['git_commit'][:12])}</code> &middot; GPU VRAM used: <b>{summary['gpu_vram_check']['eval_pid_vram_mib']} MiB</b> &middot; Recommended cascade: <b>{html.escape(summary.get('recommended_cascade', ''))}</b></p>
 {''.join(sections)}
 </body></html>"""
@@ -766,12 +766,12 @@ code {{ font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11.5px;
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="sudo-guard v1.1.0 local CPU-only evaluation (v1.0 vs v1.1)")
+    ap = argparse.ArgumentParser(description="sudo-safeguard v1.1.0 local CPU-only evaluation (v1.0 vs v1.1)")
     ap.add_argument("--v1-data-dir", type=Path, default=REPO_ROOT / ".download" / "v1_data")
     ap.add_argument("--v1-models-dir", type=Path, default=REPO_ROOT / ".download" / "v1_models")
     ap.add_argument("--v11-dir", type=Path, default=REPO_ROOT / ".download" / "v1_1")
-    ap.add_argument("--llama-bin", type=Path, default=Path("/opt/sudo-guard/bin/llama-server"))
-    ap.add_argument("--llama-lib-dir", type=Path, default=Path("/opt/sudo-guard/bin"))
+    ap.add_argument("--llama-bin", type=Path, default=Path("/opt/sudo-safeguard/bin/llama-server"))
+    ap.add_argument("--llama-lib-dir", type=Path, default=Path("/opt/sudo-safeguard/bin"))
     ap.add_argument("--sys1-threads", type=int, default=8)
     ap.add_argument("--sys2-threads", type=int, default=12)
     ap.add_argument("--base-port", type=int, default=18910)
@@ -947,7 +947,7 @@ def main() -> int:
     assert gpu_check["eval_pid_vram_mib"] == 0, f"FATAL: Eval used GPU VRAM ({gpu_check})!"
 
     summary: dict[str, Any] = {
-        "pipeline": "sudo-guard-v1.1-local-cpu-eval",
+        "pipeline": "sudo-safeguard-v1.1-local-cpu-eval",
         "timestamp_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "git_commit": get_git_commit(),
         "schema_source": SCHEMA_SOURCE,

@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from sudo_guard.schema import (
+from sudo_safeguard.schema import (
     SCHEMA_VERSION,
     SYSTEM_PROMPT,
     SchemaValidationError,

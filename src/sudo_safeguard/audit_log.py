@@ -1,4 +1,4 @@
-"""Tamper-evident SHA-256 hash-chained JSONL audit log for sudo-guard."""
+"""Tamper-evident SHA-256 hash-chained JSONL audit log for sudo-safeguard."""
 
 from __future__ import annotations
 
@@ -115,7 +115,7 @@ class HashChainedAuditLog:
 
 
 def verify_audit_log(log_path: Path | str) -> LogVerificationResult:
-    """Verify the entire SHA-256 hash chain of a sudo-guard JSONL audit log."""
+    """Verify the entire SHA-256 hash chain of a sudo-safeguard JSONL audit log."""
     path = Path(log_path)
     if not path.exists():
         return LogVerificationResult(

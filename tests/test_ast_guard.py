@@ -8,12 +8,12 @@ from typing import Any
 
 import pytest
 
-from sudo_guard.ast_guard import (
+from sudo_safeguard.ast_guard import (
     TREE_SITTER_AVAILABLE,
     analyze_request_ast,
     check_ast_guard,
 )
-from sudo_guard.self_protect import check_self_protection
+from sudo_safeguard.self_protect import check_self_protection
 from tests.conftest import make_request
 
 
@@ -355,7 +355,7 @@ def test_self_protection_wires_ast_guard_and_blocks_unicode_on_readonly_exempt(
     # Read-only log inspection with invisible Unicode spoofing MUST NOT bypass Stage 0.5
     res_uni = check_self_protection(
         make_request(
-            target_argv=["grep", "-n", "ALLOW\u202e", "/var/log/sudo-guard/decisions.jsonl"],
+            target_argv=["grep", "-n", "ALLOW\u202e", "/var/log/sudo-safeguard/decisions.jsonl"],
             resolved_binary="/usr/bin/grep",
         ),
         example_policy,

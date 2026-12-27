@@ -1,7 +1,7 @@
-"""Root-owned PAM exec helper for sudo-guard v1.0.
+"""Root-owned PAM exec helper for sudo-safeguard v1.0.
 
 Invoked by `/etc/pam.d/sudo` via:
-    auth sufficient pam_exec.so quiet /opt/sudo-guard/pam_sudo_guard_helper.py
+    auth sufficient pam_exec.so quiet /opt/sudo-safeguard/pam_sudo_safeguard_helper.py
 
 Exit 0  -> PAM `sufficient` succeeds (password skipped).
 Exit 1  -> PAM falls through to standard password authentication.
@@ -27,9 +27,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from sudo_guard.policy import DEFAULT_POLICY_PATH, DEFAULT_SOCKET_PATH, load_policy, user_allowed_by_policy
-from sudo_guard.schema import SCHEMA_VERSION
-from sudo_guard.self_protect import (
+from sudo_safeguard.policy import (
+    DEFAULT_POLICY_PATH,
+    DEFAULT_SOCKET_PATH,
+    load_policy,
+    user_allowed_by_policy,
+)
+from sudo_safeguard.schema import SCHEMA_VERSION
+from sudo_safeguard.self_protect import (
     ALL_MONITORED_ENV_VARS,
     is_dangerous_env_assignment,
     unwrap_command_wrappers,
@@ -753,14 +758,14 @@ def notify_user(
         return
 
     urgency = "critical" if verdict == "DENY" or risk == "critical" else "normal"
-    title = f"sudo-guard [{verdict} / {risk}]"
+    title = f"sudo-safeguard [{verdict} / {risk}]"
     body = f"{cmd_display[:120]}\n{reason}"
     try:
         subprocess.Popen(
             [
                 "runuser", "-u", pw.pw_name, "--",
                 "env", f"DBUS_SESSION_BUS_ADDRESS=unix:path={bus}",
-                "notify-send", "-u", urgency, "-a", "sudo-guard",
+                "notify-send", "-u", urgency, "-a", "sudo-safeguard",
                 "--", title, body,
             ],
             stdin=subprocess.DEVNULL,
@@ -853,8 +858,8 @@ def build_request_payload(
 
 
 def main() -> int:
-    policy_path = Path(os.environ.get("SUDO_GUARD_POLICY", str(DEFAULT_POLICY_PATH)))
-    socket_path = Path(os.environ.get("SUDO_GUARD_SOCKET", str(DEFAULT_SOCKET_PATH)))
+    policy_path = Path(os.environ.get("SUDO_SAFEGUARD_POLICY", str(DEFAULT_POLICY_PATH)))
+    socket_path = Path(os.environ.get("SUDO_SAFEGUARD_SOCKET", str(DEFAULT_SOCKET_PATH)))
 
     try:
         policy = load_policy(policy_path)
@@ -888,19 +893,19 @@ def main() -> int:
         timeout = float(policy.get("timeout_seconds", 25)) + 5.0
         resp = query_daemon(req, socket_path=socket_path, timeout=timeout)
     except Exception as exc:
-        sys.stderr.write(f"[sudo-guard] daemon unavailable ({type(exc).__name__}); password required.\n")
+        sys.stderr.write(f"[sudo-safeguard] daemon unavailable ({type(exc).__name__}); password required.\n")
         return 1
 
     verdict = str(resp.get("verdict", "WARN"))
     risk = str(resp.get("risk", "high"))
-    reason = str(resp.get("reason", "Flagged by sudo-guard."))
+    reason = str(resp.get("reason", "Flagged by sudo-safeguard."))
     action = str(resp.get("action", "require_password"))
 
     if action == "approve":
         return 0
 
     cmd_display = " ".join(parsed.target_argv) if parsed.target_argv else " ".join(sudo_argv)
-    sys.stderr.write(f"[sudo-guard] {verdict} ({risk}): {reason} — password required.\n")
+    sys.stderr.write(f"[sudo-safeguard] {verdict} ({risk}): {reason} — password required.\n")
     notify_user(pam_user, policy, verdict, risk, cmd_display, reason)
     return 1
 

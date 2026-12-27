@@ -1,4 +1,4 @@
-"""Shared pytest fixtures for sudo-guard v1.0 test suite."""
+"""Shared pytest fixtures for sudo-safeguard v1.0 test suite."""
 
 from __future__ import annotations
 

@@ -3,7 +3,7 @@
 Teacher #3 (DeepSeek-V4-Pro API) full-dataset labeling across all rows of all_raw_v1.jsonl.
 
 Uses the exact shared teacher rubric (`TEACHER_SYSTEM_PROMPT` from training/v1_train/distill_teachers_v1.py)
-and canonical user message (`format_llm_user_msg` from src/sudo_guard/schema.py), with:
+and canonical user message (`format_llm_user_msg` from src/sudo_safeguard/schema.py), with:
   - temperature=0.0, max_tokens=256, response_format={"type": "json_object"}, thinking={"type": "disabled"}
   - Resumable JSONL checkpointing to .download/v1_data/teacher_deepseek_v4_pro.jsonl
   - Exponential-backoff retry so 100% of rows parse cleanly (0 errors)
@@ -43,7 +43,7 @@ for _p in (str(SRC_DIR), str(V1_TRAIN_DIR), str(SCRIPT_DIR)):
 
 from distill_teachers_v1 import TEACHER_SYSTEM_PROMPT  # noqa: E402
 from schema_v1 import find_pii_or_secrets  # noqa: E402
-from sudo_guard.schema import (  # noqa: E402
+from sudo_safeguard.schema import (  # noqa: E402
     format_llm_user_msg,
     validate_verdict_response,
 )
@@ -93,7 +93,7 @@ def parse_verdict_strict(content: str) -> dict[str, str]:
             res = validate_verdict_response(obj)
             reason = re.sub(r"\s+", " ", res["reason"]).strip()[:180]
             if find_pii_or_secrets(reason):
-                reason = "Classified according to sudo-guard privilege-escalation security rubric."
+                reason = "Classified according to sudo-safeguard privilege-escalation security rubric."
             res["reason"] = reason
             if res["verdict"] == "ALLOW":
                 res["risk"] = "low"
@@ -318,7 +318,7 @@ def main() -> int:
         "input_sha256": input_sha,
         "prompt_source": "training/v1_train/distill_teachers_v1.py:TEACHER_SYSTEM_PROMPT",
         "prompt_sha256": prompt_sha,
-        "user_formatter": "src/sudo_guard/schema.py:format_llm_user_msg",
+        "user_formatter": "src/sudo_safeguard/schema.py:format_llm_user_msg",
         "decoding": {
             "temperature": 0.0,
             "max_tokens": 256,

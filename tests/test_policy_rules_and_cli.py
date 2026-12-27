@@ -12,18 +12,18 @@ from typing import Any
 
 import pytest
 
-from sudo_guard import __version__, cli
-from sudo_guard.ast_guard import TREE_SITTER_AVAILABLE
-from sudo_guard.audit_log import HashChainedAuditLog
-from sudo_guard.circuit_breaker import SessionCircuitBreaker
-from sudo_guard.daemon import SudoGuardDaemon
-from sudo_guard.policy import (
+from sudo_safeguard import __version__, cli
+from sudo_safeguard.ast_guard import TREE_SITTER_AVAILABLE
+from sudo_safeguard.audit_log import HashChainedAuditLog
+from sudo_safeguard.circuit_breaker import SessionCircuitBreaker
+from sudo_safeguard.daemon import SudoGuardDaemon
+from sudo_safeguard.policy import (
     check_other_privilege_elevators,
     evaluate_policy_rules,
     validate_policy,
     verify_artifacts,
 )
-from sudo_guard.router import ModernBertRouter, RouterInitError, resolve_calibration_config
+from sudo_safeguard.router import ModernBertRouter, RouterInitError, resolve_calibration_config
 from tests.conftest import REPO_ROOT, create_artifact_bundle, make_request
 
 
@@ -41,7 +41,7 @@ class _FakeSupervisor:
 
 
 def test_package_version_is_1_1_0() -> None:
-    assert __version__ == "1.1.0"
+    assert __version__ == "0.1.1"
 
 
 def test_strict_example_policy_validates_cleanly() -> None:
@@ -368,9 +368,9 @@ def test_multi_elevator_audit_warnings_are_non_fatal(tmp_path: Path) -> None:
     assert any("doas" in w for w in warnings)
     assert any("Polkit" in w for w in warnings)
 
-    # Once systemd-run0 includes sudo-guard, the run0 warning disappears
+    # Once systemd-run0 includes sudo-safeguard, the run0 warning disappears
     (tmp_path / "etc/pam.d/systemd-run0").write_text(
-        "auth sufficient pam_exec.so quiet /opt/sudo-guard/pam_sudo_guard_helper.py\n",
+        "auth sufficient pam_exec.so quiet /opt/sudo-safeguard/pam_sudo_safeguard_helper.py\n",
         encoding="utf-8",
     )
     warnings_covered = check_other_privilege_elevators(root_prefix=tmp_path)
@@ -395,7 +395,7 @@ def test_cli_broken_pipe_exits_cleanly_without_traceback(tmp_path: Path) -> None
 
     env = {**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")}
     proc = subprocess.Popen(
-        [sys.executable, "-m", "sudo_guard.cli", "logs", "-n", "400", "--log", str(log_path)],
+        [sys.executable, "-m", "sudo_safeguard.cli", "logs", "-n", "400", "--log", str(log_path)],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=env,
