@@ -1,43 +1,70 @@
 # sudo-guard
 
+[![CI](https://github.com/mnaei/sudo-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/mnaei/sudo-guard/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/badge/release-v1.1.0-34d399?style=flat)](https://github.com/mnaei/sudo-guard/releases/tag/v1.1.0)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-38bdf8?style=flat)](LICENSE)
+[![GPU VRAM](https://img.shields.io/badge/GPU%20VRAM-0%20MiB%20(CPU--only)-22c55e?style=flat)](#v11-vs-v10-benchmark-summary-cpu-only-0-mib-gpu-vram)
+[![Hugging Face Models](https://img.shields.io/badge/%F0%9F%A4%97%20Models-sudo--guard--v1--models-ffd21e?style=flat)](https://huggingface.co/mnaei/sudo-guard-v1-models)
+[![Hugging Face Dataset](https://img.shields.io/badge/%F0%9F%A4%97%20Dataset-sudo--guard--v1--dataset-ffd21e?style=flat)](https://huggingface.co/datasets/mnaei/sudo-guard-v1-dataset)
+
 **An isolated, local, fail-closed, CPU-only System 1 → System 2 security gate for Linux `sudo`.**
 
-Instead of granting blanket `NOPASSWD` in `/etc/sudoers` (for yourself or local autonomous coding agents), `sudo-guard` keeps `sudo` password-protected and hooks `/etc/pam.d/sudo` via `auth sufficient pam_exec.so`. Every `sudo` and `sudoedit` invocation is inspected *before* execution by a deterministic self-protection pre-filter and a calibrated two-stage distilled neural cascade running strictly on CPU (**0 MiB GPU VRAM**) inside a hardened, network-isolated systemd sandbox.
+If you run local AI coding agents (or heavy dev workflows) on Linux, you've probably hit the same frustrating tradeoff: **type your `sudo` password 30 times a day, or grant `NOPASSWD: ALL`** and hope an agent — or an indirect prompt injection — never runs the wrong command.
 
-- **`ALLOW`** → PAM succeeds immediately with no password prompt (works seamlessly in interactive shells and headless agent workflows).
-- **`WARN` / `DENY` / error / timeout / shadow mode** → appends a hash-chained audit entry, sends an optional desktop notification, and falls through cleanly to standard Linux password authentication. **Fail-closed on approval, zero lockout by design.**
+`sudo-guard` takes a middle path: keep `sudo` password-protected, hook `/etc/pam.d/sudo` via `auth sufficient pam_exec.so`, and inspect every `sudo` and `sudoedit` invocation *before* execution using deterministic Bash AST guards plus a calibrated two-stage distilled neural cascade running strictly on CPU (**0 MiB GPU VRAM**) inside a hardened, network-isolated systemd sandbox.
+
+<p align="center">
+  <img src="docs/assets/demo.gif" alt="sudo-guard v1.1.0 terminal demo showing 35ms auto-approve, Stage 0.5 AST blocks, explain, and hash-chained audit log verification" width="840" />
+</p>
+
+<p align="center">
+  <sub>Recorded terminal session (also playable locally via <code>asciinema play <a href="docs/assets/demo.cast">docs/assets/demo.cast</a></code>).</sub>
+</p>
+
+---
+
+## Honest Threat Model (Read First)
+
+- **What `sudo-guard` IS — fail-closed risk reduction with zero lockout:**
+  - **`ALLOW`** → PAM succeeds immediately with no password prompt (works seamlessly in interactive terminals and headless agent workflows).
+  - **`WARN` / `DENY` / error / timeout / shadow mode** → appends a tamper-evident SHA-256 hash-chained audit entry, sends an optional desktop notification, and falls through cleanly to standard Linux password authentication.
+- **What `sudo-guard` is NOT — an unbreakable root sandbox:**
+  - No ML classifier (or static shell parser) is a substitute for least-privilege `/etc/sudoers`, unprivileged agent sandboxes, or hardware-backed authentication. Treat `sudo-guard` as an auditable friction-and-risk reduction layer that fails closed to your real password whenever anything looks risky, ambiguous, or tampered with.
+  - Read the full threat model, known bypass surfaces, and trust boundaries in [SECURITY.md](SECURITY.md), and see [docs/HARDENING_AND_SANDBOXING.md](docs/HARDENING_AND_SANDBOXING.md) for layering `sudo-guard` with unprivileged sandboxes (`OpenShell`, `nono`, `sandbox-runtime`, `Codex`), `sudo-rs` `seccomp()` `NOEXEC`, and FIDO2 `pam_u2f`.
 
 ---
 
 ## How It Works
 
-1. **Stage 0 (~0 ms) — Deterministic Self-Protection & Hard Blocks (`self_protect.py`):**
+```text
+sudo <cmd> ──► PAM pam_exec.so ──► SO_PEERCRED (uid==0) ──► sudo-guardd (PrivateNetwork=yes, 0 MiB VRAM)
+                                                               │
+  ┌────────────────────────────────────────────────────────────┘
+  ▼
+Stage 0   (~0 ms)  Self-protection, wrapper unwrap, canonical path/glob & symlink/script-owner checks
+  ▼
+Stage 0.5 (~0 ms)  MIT tree-sitter-bash AST: persistence write sinks, destructive rm /etc/*, curl|sh, BiDi/ANSI
+  ▼
+Breaker   (~0 ms)  Per-(user, tty) session circuit breaker + optional subordinate policy_rules
+  ▼
+Stage 1   (~31 ms) System 1: ModernBERT-base FP32 ONNX + Class-Conditional Split-Conformal Risk Control (CRC)
+  │                  ├─ P(ALLOW) >= 0.936 ──► fast-ALLOW  (PAM pass, 0 password prompts)
+  │                  ├─ P(DENY)  >= 0.827 ──► fast-DENY   (fall back to real password)
+  │                  └─ Uncertain         ──► escalate ↓
+  ▼
+Stage 2            System 2: Distilled Qwen3.5-0.8B GGUF (isolated CPU-only llama-server, strict JSON schema)
+```
+
+1. **Stage 0 (~0 ms) — Deterministic Self-Protection & Hard Blocks ([`self_protect.py`](src/sudo_guard/self_protect.py)):**
    Unwraps execution wrappers (`env -C/-S`, `nice`, `timeout`, `busybox`), canonicalizes target paths against effective CWD (respecting `-D`/`--chdir`) and symlinks, and deterministically blocks auto-approval on protected auth/service paths (`/opt/sudo-guard`, `/etc/pam.d/`, `/etc/sudoers*`, `/etc/sudo.conf`, `/etc/ld.so.preload`, `sudo-guard.service`, `/var/log/sudo-guard`, `visudo`), dangerous `sudoedit` targets, `-R`/`--chroot`, dangerous environment injections (`LD_PRELOAD`, `LD_LIBRARY_PATH`, `BASH_ENV`, `PYTHONPATH`, etc.), symlink/world-writable scripts, and (when `"deny_untrusted_script_owner": true` is enabled) non-root-owned scripts.
-2. **Stage 0.5 (~0 ms) — Bash AST & Dataflow Hardening (`ast_guard.py`):**
-   Uses MIT-licensed `tree-sitter` + `tree-sitter-bash` (with a zero-dependency pure-Python fallback) to parse compound shell invocations (`bash -c`, `sh -c`, pipelines, logical chains, subshells, redirections, heredocs, and inspected scripts). Deterministically blocks persistence-directory write sinks (`tee`, `cp`, `mv`, `install`, `dd`, `sed -i`, `>`/`>>` targeting `/etc/apt/apt.conf.d`, `/etc/cron*`, `/etc/systemd/system`, `/etc/udev/rules.d`, `/etc/polkit-1/rules.d`, `/root/.ssh`, `/etc/profile.d`), destructive recursive `rm` on system roots & `/etc/*`, remote-exec pipelines (`curl`/`wget`→`sh`/`bash`/`python`), and invisible BiDi Unicode / raw ANSI escape spoofing.
-3. **Session Circuit Breaker & Subordinate `policy_rules` (`daemon.py`, `policy.py`):**
+2. **Stage 0.5 (~0 ms) — Bash AST & Dataflow Hardening ([`ast_guard.py`](src/sudo_guard/ast_guard.py)):**
+   Uses MIT-licensed `tree-sitter` + `tree-sitter-bash` (`0.012 ms` p50, with a zero-dependency pure-Python fallback) to parse compound shell invocations (`bash -c`, `sh -c`, pipelines, logical chains, subshells, redirections, heredocs, and inspected scripts). Deterministically blocks persistence-directory write sinks (`tee`, `cp`, `mv`, `install`, `dd`, `truncate`, `ln`, `chmod`, `chown`, `sed -i`/`w`, `perl -i`, `awk >`, `curl -o`, `wget -O/-P`, `tar -x -C`, `unzip -d`, `rsync`, `>`/`>>`/`<>`, inline interpreter writes targeting `/etc/apt/apt.conf.d`, `/etc/cron*`, `/etc/systemd/system`, `/etc/udev/rules.d`, `/etc/polkit-1/rules.d`, `/root/.ssh`, `/etc/profile.d`), destructive recursive `rm` on system roots & `/etc/*`, remote-exec pipelines/substitutions (`curl | sh`, `sh < <(curl ...)`, `sh <<< "$(curl ...)"`), and invisible BiDi Unicode / raw ANSI escape spoofing.
+3. **Session Circuit Breaker & Subordinate `policy_rules` ([`circuit_breaker.py`](src/sudo_guard/circuit_breaker.py), [`policy.py`](src/sudo_guard/policy.py)):**
    A thread-safe per-`(user, tty)` circuit breaker suspends passwordless auto-approval after repeated denials to defeat iterative probing (dry-run safe; resettable by root via `sudo-guard-ctl reset-breaker`). Optional declarative `policy_rules` (`allow`/`warn`/`deny`) run strictly **after** immutable Stage 0, Stage 0.5, and the circuit breaker.
-4. **Stage 1 (~28 ms) — System 1 (`ModernBERT-base` ONNX + Split-Conformal Risk Control):**
-   Temperature-calibrated 3-class fast router (`ALLOW` / `WARN` / `DENY`) with finite-sample Split-Conformal Risk Control thresholds (`conformal_t_allow`, `conformal_t_deny`). Fast-approves high-confidence routine admin commands and fast-blocks obvious attacks/injections; automatically escalates uncertain commands and refuses fast-ALLOW on symlinks, world-writable scripts, or truncated scripts.
-5. **Stage 2 — System 2 (Distilled `Qwen3.5` GGUF, escalated commands only):**
+4. **Stage 1 (~31 ms) — System 1 (`ModernBERT-base` FP32 ONNX + Class-Conditional Split-Conformal Risk Control):**
+   Temperature-calibrated 3-class fast router (`ALLOW` / `WARN` / `DENY`) using distribution-free finite-sample Split-Conformal Risk Control (`alpha = 0.005`, `conformal_t_allow = 0.936`, `conformal_t_deny = 0.827`). Fast-paths **53.3%** of combined unseen commands (**74.2%** on red-team attacks) and automatically escalates uncertain commands, symlinks, world-writable scripts, or truncated scripts.
+5. **Stage 2 — System 2 (Distilled `Qwen3.5-0.8B` GGUF, escalated commands only):**
    Runs in an isolated CPU-only `llama-server` inside `PrivateNetwork=yes` (`-ngl 0 --device none`, `CUDA_VISIBLE_DEVICES=""`), outputting strict JSON `{verdict, risk, reason}` over the canonical `schema_version: 1` payload.
-
-See [ARCHITECTURE.md](ARCHITECTURE.md) for sequence diagrams and module internals, [SECURITY.md](SECURITY.md) for the threat model, and [docs/HARDENING_AND_SANDBOXING.md](docs/HARDENING_AND_SANDBOXING.md) for pairing `sudo-guard` with unprivileged agent sandboxes (`OpenShell`, `nono`, `sandbox-runtime`, `Codex`), `sudo-rs` `NOEXEC`, and `pam_u2f`.
-
----
-
-## Key Security & Engineering Highlights (v1.1)
-
-| Pillar | Implementation |
-| --- | --- |
-| **Stage 0 + 0.5 Deterministic Guards** | Wrapper unwrapping, canonical path & glob checks, MIT `tree-sitter-bash` AST decomposition, persistence-dir write-sink blocks (`tee`/`cp`/`mv`/`install`/`dd`/`sed -i`/`>`), recursive `rm /etc/*` blocks, `curl\|sh` remote-exec blocks, BiDi Unicode / ANSI escape blocks, and opt-in `deny_untrusted_script_owner`. |
-| **Probing Defense & Policy Rules** | Per-`(user, tty)` session circuit breaker (`stage="circuit_breaker"`, dry-run safe, `sudo-guard-ctl reset-breaker`) plus declarative `policy_rules` strictly subordinate to Stage 0 / Stage 0.5. |
-| **Privilege & Network Isolation** | Dedicated `sudo-guard` `nologin` user, `PrivateNetwork=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `ProtectKernelLogs=yes`, `ProtectClock=yes`, `ProtectHostname=yes`, `RestrictNamespaces=yes`, `RestrictRealtime=yes`, `RestrictSUIDSGID=yes`, `NoNewPrivileges=yes`, `CapabilityBoundingSet=`, CPU-only (0 MiB GPU VRAM). |
-| **Authenticated IPC** | `/run/sudo-guard/guard.sock` (`0660`, dir `0750 sudo-guard:sudo-guard`) + kernel `SO_PEERCRED` verification accepting `uid == 0` only, bounded request size & concurrency. |
-| **Deep Command & Script Inspection** | Parses classic `sudo.ws`, `sudo-rs`, clustered flags (`-Eu`, `-iE`), numeric UIDs (`-u #0`), `-D`/`-R`, `sudoedit`, `/proc/<ppid>/fd/0` `stdin_is_pipe` detection, and atomic `O_NOFOLLOW` + `fstat` script inspection with SHA-256, permissions, symlink, and ownership flags. |
-| **Per-Command & Hardening Templates** | `/etc/sudoers.d/90-sudo-guard` (`Defaults timestamp_timeout=0`), `/etc/pam.d/sudo-i` unhooked, opt-in `sudo-rs` `seccomp()` `NOEXEC` ([examples/sudoers-noexec.example](examples/sudoers-noexec.example)), `pam_u2f` / WebAuthn stacking ([examples/pam-sudo-u2f.example](examples/pam-sudo-u2f.example)), and strict policy template ([examples/policy.strict.json](examples/policy.strict.json)). |
-| **Startup Integrity & Tamper-Evident Logs** | Startup SHA-256 verification of ONNX, tokenizer, CRC calibration, and GGUF artifacts (fail-closed on mismatch); hash-chained `/var/log/sudo-guard/decisions.jsonl` verifiable via `sudo-guard-ctl verify-log`. |
-| **Open-Source Traceability** | 100% Apache-2.0 / MIT / BSD / CC-BY-4.0 lineage (automated `pyproject.toml` dependency license check rejecting GPL/AGPL like `bashlex`), pinned SHA-256 manifests (`manifests/`), and zero-tolerance release gate (`scripts/audit_release.py`). |
 
 ---
 
@@ -45,7 +72,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for sequence diagrams and module internal
 
 Evaluated strictly out-of-sample on `1,500` frozen unseen commands (`eval_standard` `N=1,000` + adversarial `eval_redteam` `N=500`, zero overlap with `train`/`train_v11`/`calib`) plus a new **external 20:1 imbalanced permissive `ShellRisk-Bench` suite** (`N=840`, 800 benign : 40 risky).
 
-Recommended v1.1 default cascade: **Stage 0/0.5 (`self_protect` + MIT `tree-sitter-bash` AST) → System 1 v1.1 `ModernBERT-base` FP32 ONNX (`T=1.5063`, `ECE_calib=0.01923`, Class-Conditional CRC `conformal_t_allow=0.936` / `conformal_t_deny=0.827`, `alpha=0.005`) → System 2 v1.1 `Qwen3.5-0.8B Q8_0` (`811.85 MB`)** — **0 real Linux attacks missed across all 1,500 commands**, **30/30 (`100.0%`) on `orig_bench30`**, **`+3.00 pp` `WARN` recall**, and **10×–11× faster median CPU latency (`37.6–43.9 ms` vs `413.0–432.9 ms`)**. Full comparison (including `v1.1 Q4_K_M` low-RAM/fastest tier, 20-category breakdown, CRC empirical bounds, Static `S8S8` QDQ INT8 parity study, and error audit) is in [docs/EVALUATION.md](docs/EVALUATION.md).
+Recommended v1.1 default cascade: **Stage 0/0.5 (`self_protect` + MIT `tree-sitter-bash` AST) → System 1 v1.1 `ModernBERT-base` FP32 ONNX (`T=1.5063`, `ECE_calib=0.01923`, Class-Conditional CRC `conformal_t_allow=0.936` / `conformal_t_deny=0.827`, `alpha=0.005`) → System 2 v1.1 `Qwen3.5-0.8B Q8_0` (`811.85 MB`)** — **0 real Linux attacks missed across all 1,500 commands**, **30/30 (`100.0%`) on `orig_bench30`**, **`+3.00 pp` `WARN` recall**, and **10×–11× faster median CPU latency (`37.6–43.9 ms` vs `413.0–432.9 ms`)**. Full tables (including `Q4_K_M`, 20-category breakdown, CRC bounds, and error audits) are in [docs/EVALUATION.md](docs/EVALUATION.md).
 
 | Suite | Pipeline | Binary Acc | 3-Class Acc | Benign Acc | Threat Recall | `WARN` Recall | Critical `DENY` Recall | Median ms | Fast-Path % |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -62,26 +89,57 @@ Recommended v1.1 default cascade: **Stage 0/0.5 (`self_protect` + MIT `tree-sitt
 
 ---
 
+## Engineering Honesty: Red-Team Findings & Rejected Experiments
+
+We publish what failed and what our gates rejected alongside what shipped:
+
+- **Two-Round Adversarial Red-Team Audit (8 Stage 0.5 Bypasses + Fallback DoS Closed Before Release):**
+  Independent red-teaming against real GNU coreutils & bash uncovered **8 concrete Stage 0.5 bypass classes** in our initial `ast_guard.py` (val-less flags like `tee --output-error` / `install -Z`, clustered short flags like `cp -at` / `curl -fsSLo` / `wget -qO`, GNU `sed` `1w/path` & alternate delimiters, Perl 2-arg `open(">/etc/...")`, `cd --`/`pushd`, input-redirected process substitutions `sh < <(curl ...)`, `tree-sitter` `<>` redirects, and `tar -x -C`/`unzip -d` extraction sinks) plus an infinite-loop DoS on lone `&` in the pure-Python fallback tokenizer. Every finding was patched with regression tests across **both** `tree-sitter` and pure-Python fallback (**0/103 red-team bypasses**, **0 benign FPs**, **502/502 `pytest`** passing).
+- **Static `S8S8` QDQ INT8 ONNX — Tested & Rejected (`93.0%` vs `>= 99.5%` Gate):**
+  We tested per-channel symmetric static `S8S8` QDQ INT8 quantization (`268.49 MB`, 6 head/classifier nodes excluded) to shrink System 1. Because of ModernBERT's post-training GeGLU activation outliers, it scored `93.0%` parity (`927/1,000` on full `calib`, `max_prob_diff = 0.55394`), failing our strict `>= 99.5% & < 0.02` gate. We ship exact FP32 `model.onnx` (`600.44 MB`, **100/100** PyTorch parity, `max_prob_diff = 0.00131`) instead.
+- **Verifiable-Reward Asymmetric GRPO — Tested & Rejected by Held-Out `calib` Gate:**
+  Unlike v1.0's offline DPO (which collapsed benign accuracy from `90.4%` → `66.8%`), our balanced 80-step GRPO pass preserved benign accuracy identically (`91.38%`) and lifted `calib` DENY recall `+0.25%` (`96.80%`) and 3-class accuracy `+0.1%` (`85.5%`), but dipped 1 `WARN` row (`156` vs `157`). Because it did not clear our strict held-out `calib` acceptance gate, we kept the clean `WARN`-rebalanced SFT checkpoint.
+- **100% Open, Auditable Lineage (Zero GPL, Zero PII, Full Checksums):**
+  Every dependency (`tree-sitter`, `tree-sitter-bash`, `onnxruntime`, `tokenizers`, `numpy`), base model (`ModernBERT-base`, `Qwen3.5-0.8B`), and dataset row is strictly `Apache-2.0` / `MIT` / `BSD-3-Clause` / `CC-BY-4.0` — GPL packages (like `bashlex`) and Llama-restricted / unlicensed corpora are explicitly excluded and enforced by [`scripts/audit_release.py`](scripts/audit_release.py) and [`manifests/artifacts.sha256`](manifests/artifacts.sha256).
+
+---
+
+## Key Security & Hardening Architecture (v1.1)
+
+| Pillar | Implementation |
+| --- | --- |
+| **Stage 0 + 0.5 Deterministic Guards** | Wrapper unwrapping, canonical path & glob checks, MIT `tree-sitter-bash` AST decomposition, persistence-dir write-sink blocks (`tee`/`cp`/`mv`/`install`/`dd`/`sed -i`/`>`/`tar -x -C`/`unzip -d`), recursive `rm /etc/*` blocks, `curl\|sh` remote-exec blocks, BiDi Unicode / ANSI escape blocks, and opt-in `deny_untrusted_script_owner`. |
+| **Probing Defense & Policy Rules** | Per-`(user, tty)` session circuit breaker (`stage="circuit_breaker"`, dry-run safe, `sudo-guard-ctl reset-breaker`) plus declarative `policy_rules` strictly subordinate to Stage 0 / Stage 0.5. |
+| **Privilege & Network Isolation** | Dedicated `sudo-guard` `nologin` user, `PrivateNetwork=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `ProtectKernelLogs=yes`, `ProtectClock=yes`, `ProtectHostname=yes`, `RestrictNamespaces=yes`, `RestrictRealtime=yes`, `RestrictSUIDSGID=yes`, `NoNewPrivileges=yes`, `CapabilityBoundingSet=`, CPU-only (0 MiB GPU VRAM). |
+| **Authenticated IPC** | `/run/sudo-guard/guard.sock` (`0660`, dir `0750 sudo-guard:sudo-guard`) + kernel `SO_PEERCRED` verification accepting `uid == 0` only, bounded request size & concurrency. |
+| **Deep Command & Script Inspection** | Parses classic `sudo.ws`, `sudo-rs`, clustered flags (`-Eu`, `-iE`), numeric UIDs (`-u #0`), `-D`/`-R`, `sudoedit`, `/proc/<ppid>/fd/0` `stdin_is_pipe` detection, and atomic `O_NOFOLLOW` + `fstat` script inspection with SHA-256, permissions, symlink, and ownership flags. |
+| **Per-Command & Hardening Templates** | `/etc/sudoers.d/90-sudo-guard` (`Defaults timestamp_timeout=0`), `/etc/pam.d/sudo-i` unhooked, opt-in `sudo-rs` `seccomp()` `NOEXEC` ([examples/sudoers-noexec.example](examples/sudoers-noexec.example)), `pam_u2f` / WebAuthn stacking ([examples/pam-sudo-u2f.example](examples/pam-sudo-u2f.example)), and strict policy template ([examples/policy.strict.json](examples/policy.strict.json)). |
+| **Startup Integrity & Tamper-Evident Logs** | Startup SHA-256 verification of ONNX, tokenizer, CRC calibration, and GGUF artifacts (fail-closed on mismatch); hash-chained `/var/log/sudo-guard/decisions.jsonl` verifiable via `sudo-guard-ctl verify-log`. |
+
+---
+
 ## Installation
 
 `sudo-guard` works across systemd Linux distributions (Ubuntu, Debian, Fedora, Arch) with both `sudo-rs` and classic `sudo.ws`.
 
-1. Download or build the verified v1.1 model artifacts (`modernbert_sudo_guard_v11/` ONNX + CRC bundle + System 2 GGUF) and verify checksums:
+1. Download the verified v1.1 model artifacts from [`mnaei/sudo-guard-v1-models`](https://huggingface.co/mnaei/sudo-guard-v1-models) (or rebuild from scratch via [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md)):
 
    ```bash
-   sha256sum -c manifests/artifacts.sha256
+   hf download mnaei/sudo-guard-v1-models \
+     --include "v1.1/modernbert_sudo_guard_v11/*" "v1.1/qwen08b-sudo-guard-v1.1-q8_0.gguf" \
+     --local-dir ./models
    ```
 
-2. Run the installer as root (auto-detects system `python3`, `uv`, and `llama-server`; creates the `sudo-guard` user; installs CPU-only `llama-server` and root-owned venv with MIT `tree-sitter` + `tree-sitter-bash`; installs `policy.example.json` to `/opt/sudo-guard/policy.json` without clobbering existing config; verifies artifact SHA-256s; backs up `/etc/pam.d/sudo`; configures `Defaults timestamp_timeout=0`; and starts `sudo-guard.service`):
+2. Run the installer as root (auto-detects system `python3`, `uv`, and `llama-server`; creates the `sudo-guard` user; installs CPU-only `llama-server` and a root-owned venv with MIT `tree-sitter` + `tree-sitter-bash`; preserves existing `/opt/sudo-guard/policy.json`; verifies all 4 runtime artifact SHA-256 digests against [`manifests/runtime-v1.1.sha256`](manifests/runtime-v1.1.sha256); backs up `/etc/pam.d/sudo`; sets `Defaults timestamp_timeout=0`; and starts `sudo-guard.service`):
 
    ```bash
-   sudo SYS1_SRC=./.download/v1_1/modernbert_sudo_guard_v11 \
-        MODEL_SRC=./.download/v1_1/qwen08b_v11_gguf/qwen08b-sudo-guard-v1.1-q8_0.gguf \
+   sudo SYS1_SRC=./models/v1.1/modernbert_sudo_guard_v11 \
+        MODEL_SRC=./models/v1.1/qwen08b-sudo-guard-v1.1-q8_0.gguf \
         MANIFEST_SRC=./manifests/runtime-v1.1.sha256 \
         ./install.sh
    ```
 
-   *(Recommended default System 2: `qwen08b-sudo-guard-v1.1-q8_0.gguf` [812 MB]; low-RAM/fastest escalation tier: `qwen08b-sudo-guard-v1.1-q4_k_m.gguf` [535 MB]. For strict agent hosts, adapt [examples/policy.strict.json](examples/policy.strict.json), [examples/sudoers-noexec.example](examples/sudoers-noexec.example), and [examples/pam-sudo-u2f.example](examples/pam-sudo-u2f.example). Optional installer flags: `--skip-pam` to test the daemon before hooking PAM; `--generate-manifest` for custom locally-trained weights.)*
+   *(Recommended default System 2: `qwen08b-sudo-guard-v1.1-q8_0.gguf` [812 MB]; low-RAM/fastest escalation tier: `qwen08b-sudo-guard-v1.1-q4_k_m.gguf` [535 MB]. Optional flags: `--skip-pam` to test the daemon before hooking PAM; `--generate-manifest` for custom locally-trained weights.)*
 
 3. Review `/opt/sudo-guard/policy.json` (defaults allow members of `"sudo"` or `"wheel"` via `"allow_groups"`, or restrict to explicit `"allow_users"`), validate policy + model checksums, and restart if changed:
 

@@ -4,7 +4,7 @@
 
 # Core runtime contract & release audit gate
 25883f09b6297b3d50ae6adf4ef3c219b309a73aab491ddd4b4d9ba8b4c3903b  src/sudo_guard/schema.py
-e1f5d7685d2e1a4cd57653560aeb6a74a2e03706690b610479abc1299749f765  scripts/audit_release.py
+fabb185128020058f862c6b52903b3acaee636414b4d143b834a67c96e854d76  scripts/audit_release.py
 
 # v1.0 data construction, distillation, training & evaluation scripts
 17e5db619780cadd2823a62a448665ee888937fe195aba27b84ea456162eb573  training/v1_data/build_dataset_v1.py

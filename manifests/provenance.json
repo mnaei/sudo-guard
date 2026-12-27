@@ -370,7 +370,7 @@
     },
     "audit_release": {
       "path": "scripts/audit_release.py",
-      "sha256": "e1f5d7685d2e1a4cd57653560aeb6a74a2e03706690b610479abc1299749f765"
+      "sha256": "fabb185128020058f862c6b52903b3acaee636414b4d143b834a67c96e854d76"
     },
     "build_dataset_v1": {
       "path": "training/v1_data/build_dataset_v1.py",

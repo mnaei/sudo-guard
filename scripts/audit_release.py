@@ -359,6 +359,15 @@ def build_identity_regexes(terms: list[str]) -> list[re.Pattern[str]]:
     return patterns
 
 
+PUBLIC_RELEASE_URL_RE = re.compile(
+    r"(?:https://(?:github\.com/[A-Za-z0-9._-]+/sudo-guard(?:[^\s)\"'>]*)?"
+    r"|huggingface\.co/(?:datasets/)?[A-Za-z0-9._-]+/sudo-guard-[^\s)\"'>]*"
+    r"|img\.shields\.io/[^\s)\"'>]*)"
+    r"|\b[A-Za-z0-9._-]+/sudo-guard-(?:v1-)?(?:models|dataset)\b)",
+    re.IGNORECASE,
+)
+
+
 def scan_text_for_pii_and_secrets(
     text: str,
     location: str,
@@ -373,9 +382,10 @@ def scan_text_for_pii_and_secrets(
     for lineno, line in enumerate(text.splitlines(), start=1):
         loc = f"{location}:{lineno}"
         line_flagged = False
+        line_for_identity = PUBLIC_RELEASE_URL_RE.sub("", line)
 
         for pat in identity_regexes:
-            if pat.search(line):
+            if pat.search(line_for_identity):
                 report.fail(
                     check,
                     "PII_LOCAL_IDENTITY",
