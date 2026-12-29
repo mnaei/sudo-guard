@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [0.1.2] - 2026-12-28 *(Work in Progress / Experimental)*
+
+### Added
+- **Circuit Breaker Audit-Log Coalescing (`circuit_breaker_log_coalesce_seconds`, default `30s`):**
+  - Rate-limits repeated `circuit_breaker` `DENY` log writes per `(user, tty)` session while preserving exact enforcement and tamper-evident SHA-256 hash-chain integrity.
+  - Logs the first breaker hit immediately, suppresses redundant tight-loop breaker entries within the coalesce window, and records the exact `"coalesced_suppressed_count"` on the next logged summary entry (set `"circuit_breaker_log_coalesce_seconds": 0` to log every breaker hit; never suppresses `ALLOW` or any non-breaker stage).
+
+### Fixed
+- Fixed `DEFAULT_SOCKET_PATH` typo (`safesafeguard.sock` → `/run/sudo-safeguard/safeguard.sock`) in `src/sudo_safeguard/policy.py` and added an installer parity regression test.
+
+---
+
 ## [0.1.1] - 2026-12-27 *(Work in Progress / Experimental)*
 
 > **Project Rename & Pre-1.0 Versioning:** Renamed from the pre-release working name `sudo-guard` to **`sudo-safeguard`** and set version to **`0.1.1`** to clearly signal that this project is an experimental work in progress and not yet battle-tested for production use. Feedback, issue reports, red-team bypasses, and community testing are welcomed. Historical v1.0/v1.1 trained weight filenames (`modernbert_sudo_guard_v11/`, `qwen08b-sudo-guard-v1.1-*.gguf`) and the frozen `SYSTEM_PROMPT` (`SHA-256 b6323f36...`) are preserved verbatim for cryptographic traceability and bit-exact training/inference parity.

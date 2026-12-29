@@ -225,8 +225,16 @@ class SudoGuardDaemon:
         if "rule_name" in decision:
             result["policy_rule"] = decision["rule_name"]
 
-        try:
-            self.audit_log.append({
+        # Coalesce rapid repeated circuit_breaker DENY log entries (never suppresses ALLOW or other stages)
+        should_write_audit = True
+        suppressed_breaker_logs = 0
+        if result["stage"] == "circuit_breaker" and result["verdict"] == "DENY" and not dry_run:
+            should_write_audit, suppressed_breaker_logs = self.circuit_breaker.should_log_breaker_hit(
+                user, tty, dry_run=dry_run
+            )
+
+        if should_write_audit:
+            audit_entry: dict[str, Any] = {
                 "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "request_id": req.get("request_id") or uuid.uuid4().hex[:12],
                 "user": req.get("user", ""),
@@ -253,16 +261,20 @@ class SudoGuardDaemon:
                 ],
                 "dry_run": dry_run,
                 **result,
-            })
-        except Exception as exc:
-            print(f"[sudo-safeguardd] audit log write failed (failing closed): {exc}", file=sys.stderr, flush=True)
-            # Fail closed so no command is ever auto-approved without an audit record
-            result["verdict"] = "WARN"
-            result["risk"] = "high"
-            result["reason"] = "Audit log write failed; password required."
-            result["source"] = "audit-log-fail-closed"
-            result["stage"] = "audit_error"
-            result["action"] = "dry_run" if dry_run else "require_password"
+            }
+            if suppressed_breaker_logs > 0:
+                audit_entry["coalesced_suppressed_count"] = suppressed_breaker_logs
+            try:
+                self.audit_log.append(audit_entry)
+            except Exception as exc:
+                print(f"[sudo-safeguardd] audit log write failed (failing closed): {exc}", file=sys.stderr, flush=True)
+                # Fail closed so no command is ever auto-approved without an audit record
+                result["verdict"] = "WARN"
+                result["risk"] = "high"
+                result["reason"] = "Audit log write failed; password required."
+                result["source"] = "audit-log-fail-closed"
+                result["stage"] = "audit_error"
+                result["action"] = "dry_run" if dry_run else "require_password"
 
         return result
 

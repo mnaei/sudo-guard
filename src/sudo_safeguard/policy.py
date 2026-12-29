@@ -174,6 +174,13 @@ def validate_policy(policy: Any, policy_path: Path | None = None) -> ConfigCheck
             if not _is_number(val) or float(val) <= 0.0:
                 errors.append(f"'{pos_num_key}' must be a positive number, got {val!r}")
 
+    if "circuit_breaker_log_coalesce_seconds" in policy:
+        val = policy["circuit_breaker_log_coalesce_seconds"]
+        if not _is_number(val) or float(val) < 0.0 or float(val) > 3600.0:
+            errors.append(
+                f"'circuit_breaker_log_coalesce_seconds' must be a number in [0, 3600], got {val!r}"
+            )
+
     for bool_key in ("circuit_breaker_enabled", "deny_untrusted_script_owner"):
         if bool_key in policy and not isinstance(policy[bool_key], bool):
             errors.append(f"'{bool_key}' must be a boolean")

@@ -311,3 +311,130 @@ def test_deny_untrusted_script_owner_blocks_non_root_and_user_writable_dirs(
         ],
     )
     assert check_self_protection(safe_root_req, strict_policy) is None
+
+
+def test_circuit_breaker_log_coalescing_rate_limits_and_preserves_counts() -> None:
+    clock = _FakeClock(100.0)
+    cb = SessionCircuitBreaker(
+        {
+            "circuit_breaker_enabled": True,
+            "circuit_breaker_consecutive_denies": 2,
+            "circuit_breaker_cooldown_seconds": 120.0,
+            "circuit_breaker_log_coalesce_seconds": 30.0,
+        },
+        clock=clock,
+    )
+    assert cb.record_decision("alice", "/dev/pts/1", "DENY") is False
+    assert cb.record_decision("alice", "/dev/pts/1", "DENY") is True
+
+    # First breaker hit logs immediately with 0 suppressed
+    assert cb.should_log_breaker_hit("alice", "/dev/pts/1") == (True, 0)
+    # Rapid hits within 30s window are suppressed
+    clock.advance(5.0)
+    assert cb.should_log_breaker_hit("alice", "/dev/pts/1") == (False, 0)
+    clock.advance(10.0)
+    assert cb.should_log_breaker_hit("alice", "/dev/pts/1") == (False, 0)
+    # Dry-run never mutates or suppresses
+    assert cb.should_log_breaker_hit("alice", "/dev/pts/1", dry_run=True) == (True, 0)
+    # Once >= 30s has elapsed, next hit logs with exact coalesced_suppressed_count == 2
+    clock.advance(20.0)
+    assert cb.should_log_breaker_hit("alice", "/dev/pts/1") == (True, 2)
+    # Next immediate hit is suppressed again
+    clock.advance(1.0)
+    assert cb.should_log_breaker_hit("alice", "/dev/pts/1") == (False, 0)
+
+
+def test_circuit_breaker_log_coalescing_disabled_when_zero() -> None:
+    clock = _FakeClock(100.0)
+    cb = SessionCircuitBreaker(
+        {
+            "circuit_breaker_enabled": True,
+            "circuit_breaker_consecutive_denies": 2,
+            "circuit_breaker_log_coalesce_seconds": 0,
+        },
+        clock=clock,
+    )
+    cb.record_decision("alice", "/dev/pts/1", "DENY")
+    cb.record_decision("alice", "/dev/pts/1", "DENY")
+    for _ in range(5):
+        assert cb.should_log_breaker_hit("alice", "/dev/pts/1") == (True, 0)
+
+
+def test_daemon_coalesces_breaker_logs_and_keeps_hash_chain_valid(
+    tmp_path: Path, example_policy: dict[str, Any]
+) -> None:
+    from sudo_safeguard.audit_log import HashChainedAuditLog, verify_audit_log
+    from sudo_safeguard.daemon import SudoGuardDaemon
+
+    clock = _FakeClock(1000.0)
+    policy = dict(example_policy)
+    policy["circuit_breaker_consecutive_denies"] = 2
+    policy["circuit_breaker_cooldown_seconds"] = 120.0
+    policy["circuit_breaker_log_coalesce_seconds"] = 30.0
+    log_path = tmp_path / "decisions.jsonl"
+    audit_log = HashChainedAuditLog(log_path)
+    cb = SessionCircuitBreaker(policy, clock=clock)
+
+    class _AllowRouter:
+        def evaluate(self, _req: dict[str, Any]) -> tuple[dict[str, Any], None]:
+            return (
+                {
+                    "verdict": "ALLOW",
+                    "risk": "low",
+                    "reason": "ok",
+                    "source": "stub",
+                    "stage": "sys1_fast_allow",
+                },
+                None,
+            )
+
+    class _DenyRouter:
+        def evaluate(self, _req: dict[str, Any]) -> tuple[dict[str, Any], None]:
+            return (
+                {
+                    "verdict": "DENY",
+                    "risk": "critical",
+                    "reason": "bad",
+                    "source": "stub",
+                    "stage": "sys1_fast_deny",
+                },
+                None,
+            )
+
+    daemon = SudoGuardDaemon(
+        policy=policy,
+        router=_DenyRouter(),  # type: ignore[arg-type]
+        supervisor=None,  # type: ignore[arg-type]
+        audit_log=audit_log,
+        socket_path=tmp_path / "safeguard.sock",
+        circuit_breaker=cb,
+    )
+    req = make_request(user="alice", tty="/dev/pts/9", target_argv=["apt-get", "update"])
+
+    # 2 consecutive DENYs trip the breaker (both logged)
+    assert daemon.evaluate_request(req)["verdict"] == "DENY"
+    assert daemon.evaluate_request(req)["verdict"] == "DENY"
+
+    # Switch router to ALLOW; breaker must still block all 5 calls!
+    daemon.router = _AllowRouter()  # type: ignore[assignment]
+    # Hit 1 -> logged immediately; Hits 2..4 (within 30s) -> blocked but coalesced
+    for dt in (1.0, 2.0, 3.0, 4.0):
+        clock.advance(dt)
+        res = daemon.evaluate_request(req)
+        assert res["verdict"] == "DENY"
+        assert res["stage"] == "circuit_breaker"
+
+    # Advance past 30s coalesce window -> Hit 5 logged with coalesced_suppressed_count=3
+    clock.advance(35.0)
+    res5 = daemon.evaluate_request(req)
+    assert res5["verdict"] == "DENY"
+    assert res5["stage"] == "circuit_breaker"
+
+    # Hash chain must verify 100% intact with exactly 4 logged rows (2 trip + 1 first hit + 1 summary)
+    vres = verify_audit_log(log_path)
+    assert vres.ok
+    rows = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 4
+    assert rows[-1]["stage"] == "circuit_breaker"
+    assert rows[-1]["coalesced_suppressed_count"] == 3
+

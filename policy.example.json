@@ -21,6 +21,7 @@
   "circuit_breaker_window_denies": 10,
   "circuit_breaker_window_seconds": 600,
   "circuit_breaker_cooldown_seconds": 300,
+  "circuit_breaker_log_coalesce_seconds": 30,
   "require_artifact_verification": true,
   "artifact_manifest_path": "/opt/sudo-safeguard/models/artifacts.sha256",
   "audit_log_path": "/var/log/sudo-safeguard/decisions.jsonl",

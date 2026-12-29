@@ -20,6 +20,7 @@ DEFAULT_CONSECUTIVE_DENIES = 3
 DEFAULT_WINDOW_DENIES = 10
 DEFAULT_WINDOW_SECONDS = 600.0
 DEFAULT_COOLDOWN_SECONDS = 300.0
+DEFAULT_LOG_COALESCE_SECONDS = 30.0
 _MAX_TRACKED_SESSIONS = 2048
 
 
@@ -31,6 +32,8 @@ class _SessionState:
     trip_reason: str = ""
     trip_count: int = 0
     last_activity: float = 0.0
+    last_breaker_log_ts: float = -1.0
+    suppressed_breaker_logs: int = 0
 
 
 class SessionCircuitBreaker:
@@ -53,6 +56,9 @@ class SessionCircuitBreaker:
         )
         self.cooldown_seconds: float = float(
             cfg.get("circuit_breaker_cooldown_seconds", DEFAULT_COOLDOWN_SECONDS)
+        )
+        self.log_coalesce_seconds: float = float(
+            cfg.get("circuit_breaker_log_coalesce_seconds", DEFAULT_LOG_COALESCE_SECONDS)
         )
         self._clock: Callable[[], float] = clock or time.monotonic
         self._lock = threading.Lock()
@@ -110,8 +116,40 @@ class SessionCircuitBreaker:
                 state.tripped_until = 0.0
                 state.trip_reason = ""
                 state.consecutive_denies = 0
+                state.last_breaker_log_ts = -1.0
+                state.suppressed_breaker_logs = 0
                 self._prune_window(state, now)
             return None
+
+    def should_log_breaker_hit(
+        self,
+        user: str,
+        tty: str,
+        *,
+        dry_run: bool = False,
+    ) -> tuple[bool, int]:
+        """Rate-limit repeated circuit_breaker DENY audit log entries per (user, tty).
+
+        Returns `(should_log, suppressed_count)` where `suppressed_count` is the number of
+        previously coalesced breaker hits since the last logged breaker entry for this session.
+        Dry-run evaluations never mutate state and are always logged.
+        """
+        if dry_run or self.log_coalesce_seconds <= 0.0:
+            return True, 0
+
+        key = self.session_key(user, tty)
+        with self._lock:
+            now = self._clock()
+            state = self._sessions.get(key)
+            if state is None:
+                return True, 0
+            if state.last_breaker_log_ts < 0.0 or (now - state.last_breaker_log_ts) >= self.log_coalesce_seconds:
+                suppressed = state.suppressed_breaker_logs
+                state.suppressed_breaker_logs = 0
+                state.last_breaker_log_ts = now
+                return True, suppressed
+            state.suppressed_breaker_logs += 1
+            return False, 0
 
     def record_decision(
         self,
@@ -142,6 +180,8 @@ class SessionCircuitBreaker:
                 state.tripped_until = 0.0
                 state.trip_reason = ""
                 state.consecutive_denies = 0
+                state.last_breaker_log_ts = -1.0
+                state.suppressed_breaker_logs = 0
 
             state.last_activity = now
             self._prune_window(state, now)
@@ -205,6 +245,7 @@ class SessionCircuitBreaker:
                 "window_denies_threshold": self.window_denies,
                 "window_seconds": self.window_seconds,
                 "cooldown_seconds": self.cooldown_seconds,
+                "log_coalesce_seconds": self.log_coalesce_seconds,
                 "active_tripped_count": len(tripped),
                 "active_tripped": tripped,
             }
