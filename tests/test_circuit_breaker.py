@@ -6,7 +6,6 @@ import json
 import os
 import socket
 import threading
-import time
 from pathlib import Path
 from typing import Any
 
@@ -179,9 +178,7 @@ def test_daemon_circuit_breaker_end_to_end_dry_run_and_cli_reset(
     )
     t = threading.Thread(target=daemon.serve_forever, daemon=True)
     t.start()
-    deadline = time.monotonic() + 5.0
-    while time.monotonic() < deadline and not sock_path.exists():
-        time.sleep(0.02)
+    assert daemon.wait_until_ready(timeout=5.0), "Daemon socket did not start listening in time"
 
     def _send(obj: dict[str, Any]) -> dict[str, Any]:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:

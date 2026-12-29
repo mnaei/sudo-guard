@@ -143,6 +143,7 @@ class SudoGuardDaemon:
         self.circuit_breaker = circuit_breaker or SessionCircuitBreaker(policy)
         self._sem = threading.BoundedSemaphore(value=max_concurrency)
         self._stop_event = threading.Event()
+        self._ready_event = threading.Event()
         self._srv: socket.socket | None = None
 
     def evaluate_request(self, req: dict[str, Any]) -> dict[str, Any]:
@@ -461,7 +462,12 @@ class SudoGuardDaemon:
         srv.listen(32)
         srv.settimeout(0.5)
         self._srv = srv
+        self._ready_event.set()
         return srv
+
+    def wait_until_ready(self, timeout: float = 5.0) -> bool:
+        """Wait until the Unix socket is bound AND listening."""
+        return self._ready_event.wait(timeout)
 
     def stop(self) -> None:
         self._stop_event.set()

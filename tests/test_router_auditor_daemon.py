@@ -177,12 +177,9 @@ def _send_raw_socket(sock_path: Path, data: bytes) -> dict[str, Any]:
 def _start_daemon_thread(daemon: SudoGuardDaemon) -> threading.Thread:
     t = threading.Thread(target=daemon.serve_forever, daemon=True)
     t.start()
-    deadline = time.monotonic() + 5.0
-    while time.monotonic() < deadline:
-        if daemon.socket_path.exists():
-            return t
-        time.sleep(0.02)
-    raise TimeoutError("Daemon socket did not bind in time")
+    if daemon.wait_until_ready(timeout=5.0):
+        return t
+    raise TimeoutError("Daemon socket did not start listening in time")
 
 
 def test_daemon_so_peercred_rejects_non_root_uid(example_policy: dict[str, Any], tmp_path: Path) -> None:
