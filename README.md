@@ -1,14 +1,14 @@
 # sudo-safeguard
 
 [![CI](https://github.com/mnaei/sudo-safeguard/actions/workflows/ci.yml/badge.svg)](https://github.com/mnaei/sudo-safeguard/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v0.1.2%20(WIP)-f59e0b?style=flat)](https://github.com/mnaei/sudo-safeguard/releases/tag/v0.1.2)
+[![Release](https://img.shields.io/badge/release-v0.1.3%20(WIP)-f59e0b?style=flat)](https://github.com/mnaei/sudo-safeguard/releases/tag/v0.1.3)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-38bdf8?style=flat)](LICENSE)
 [![GPU VRAM](https://img.shields.io/badge/GPU%20VRAM-0%20MiB%20(CPU--only)-22c55e?style=flat)](#benchmark-summary-cpu-only-0-mib-gpu-vram)
 [![Hugging Face Models](https://img.shields.io/badge/%F0%9F%A4%97%20Models-sudo--safeguard--v1--models-ffd21e?style=flat)](https://huggingface.co/mnaei/sudo-safeguard-v1-models)
 [![Hugging Face Dataset](https://img.shields.io/badge/%F0%9F%A4%97%20Dataset-sudo--safeguard--v1--dataset-ffd21e?style=flat)](https://huggingface.co/datasets/mnaei/sudo-safeguard-v1-dataset)
 
 > [!WARNING]
-> **Work in Progress (`v0.1.2`) — Experimental & Not Tested for Production:** `sudo-safeguard` is an early-stage project under active development and has **not** been battle-tested for production environments. Please start in `"mode": "shadow"`, read the [Honest Threat Model](#honest-threat-model-read-first) and [SECURITY.md](SECURITY.md), and **share bug reports, bypass findings, or testing feedback** via GitHub Issues and PRs — community testing and critiques are warmly welcomed!
+> **Work in Progress (`v0.1.3`) — Experimental & Not Tested for Production:** `sudo-safeguard` is an early-stage project under active development and has **not** been battle-tested for production environments. Please start in `"mode": "shadow"`, read the [Honest Threat Model](#honest-threat-model-read-first) and [SECURITY.md](SECURITY.md), and **share bug reports, bypass findings, or testing feedback** via GitHub Issues and PRs — community testing and critiques are warmly welcomed!
 
 **An isolated, local, fail-closed, CPU-only System 1 → System 2 security gate for Linux `sudo`.**
 

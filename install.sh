@@ -5,7 +5,7 @@ usage() {
   cat <<'EOF'
 Usage: sudo ./install.sh [OPTIONS]
 
-Install sudo-safeguard v0.1.2 as an isolated systemd service + PAM auth gate.
+Install sudo-safeguard v0.1.3 as an isolated systemd service + PAM auth gate.
 
 Environment variables / options:
   LLAMA_SRC       Directory containing CPU-capable llama-server (auto-detected if unset)
@@ -325,5 +325,5 @@ if ! grep -Fq "pam_sudo_safeguard_helper.py" "$PAM_FILE"; then
   rm -f "$PAM_TMP"
 fi
 
-echo "sudo-safeguard v0.1.2 installed and active!"
+echo "sudo-safeguard v0.1.3 installed and active!"
 systemctl status --no-pager -n 10 sudo-safeguard.service

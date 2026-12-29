@@ -19,6 +19,7 @@
   "artifact_manifest_path": "/opt/sudo-safeguard/models/artifacts.sha256",
   "audit_log_path": "/var/log/sudo-safeguard/decisions.jsonl",
   "notify_desktop": true,
+  "notify_tty": true,
   "deny_untrusted_script_owner": true,
   "circuit_breaker_enabled": true,
   "circuit_breaker_consecutive_denies": 2,

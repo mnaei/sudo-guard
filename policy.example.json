@@ -26,6 +26,7 @@
   "artifact_manifest_path": "/opt/sudo-safeguard/models/artifacts.sha256",
   "audit_log_path": "/var/log/sudo-safeguard/decisions.jsonl",
   "notify_desktop": true,
+  "notify_tty": true,
   "allow_users": [],
   "allow_groups": [
     "sudo",

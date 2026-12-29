@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [0.1.3] - 2026-12-29 *(Work in Progress / Experimental)*
+
+### Added
+- **Human-in-the-Loop Approval Context (`src/sudo_safeguard/human_context.py`, Option B):**
+  - Prints a compact, ANSI/BiDi-sanitized **TTY context banner** directly to the calling terminal (`PAM_TTY` verified with `O_NOFOLLOW` + `S_ISCHR` + `isatty`, controlled via `"notify_tty": true` in `policy.json`) right before `[sudo] password:` on every `WARN`/`DENY`.
+  - Upgrades GNOME desktop notifications (`notify-send`) to show the same structured decision context: **Origin** (caller process chain), **Command & CWD**, **Why flagged**, **If approved (concrete consequences & actions)**, and **Risk chips** (`target`, `stdin:piped`, `script:user-owned`, `env`, `breaker:active`).
+  - Records the exact sanitized `human_context` + `summary_sha256` inside the tamper-evident hash-chained `/var/log/sudo-safeguard/decisions.jsonl` audit log and displays `If approved:` consequences in `sudo-safeguard-ctl explain`.
+  - Suppresses redundant desktop notification popups on coalesced `circuit_breaker` retry storms (`log_coalesced: true`).
+
+---
+
 ## [0.1.2] - 2026-12-28 *(Work in Progress / Experimental)*
 
 ### Added

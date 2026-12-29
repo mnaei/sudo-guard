@@ -14,6 +14,7 @@ from typing import Any
 
 from sudo_safeguard.ast_guard import analyze_request_ast
 from sudo_safeguard.audit_log import verify_audit_log
+from sudo_safeguard.human_context import build_human_context
 from sudo_safeguard.pam_helper import build_request_payload, query_daemon
 from sudo_safeguard.policy import (
     DEFAULT_LOG_PATH,
@@ -362,6 +363,24 @@ def cmd_explain(args: argparse.Namespace) -> int:
         eff_reason = "Passed Stage 0, Stage 0.5, and policy rules; requires live daemon (Sys1/Sys2) for final verdict."
         mode_used = "offline"
 
+    human_ctx = (
+        live_daemon.get("human_context")
+        if isinstance(live_daemon, dict) and isinstance(live_daemon.get("human_context"), dict)
+        else build_human_context(
+            req,
+            {
+                "verdict": eff_verdict,
+                "risk": (
+                    (live_daemon or stage0 or stage05 or policy_rule or {}).get("risk")
+                    or "medium"
+                ),
+                "stage": eff_stage,
+                "source": (live_daemon or stage0 or stage05 or policy_rule or {}).get("source", ""),
+                "reason": eff_reason,
+            },
+        )
+    )
+
     report: dict[str, Any] = {
         "mode": mode_used,
         "policy_path": str(policy_path),
@@ -404,6 +423,7 @@ def cmd_explain(args: argparse.Namespace) -> int:
             "stage": eff_stage,
             "reason": eff_reason,
         },
+        "human_context": human_ctx,
     }
 
     if args.json:
@@ -442,6 +462,11 @@ def cmd_explain(args: argparse.Namespace) -> int:
         else:
             print(f"Stage 1 (offline Sys1):  skipped ({sys1_offline.get('reason')})")
     print(f"Effective outcome:       {eff_verdict} [{eff_stage}] — {eff_reason}")
+    consequences = human_ctx.get("consequences") or []
+    if consequences:
+        for idx, cons in enumerate(consequences):
+            lbl = "If approved:            " if idx == 0 else "                        "
+            print(f"{lbl} • {cons}")
     return 0
 
 

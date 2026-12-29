@@ -27,6 +27,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from sudo_safeguard.human_context import (
+    build_human_context,
+    format_desktop_notification,
+    format_tty_banner,
+    write_tty_banner,
+)
 from sudo_safeguard.policy import (
     DEFAULT_POLICY_PATH,
     DEFAULT_SOCKET_PATH,
@@ -739,8 +745,10 @@ def notify_user(
     risk: str,
     cmd_display: str,
     reason: str,
+    *,
+    human_context: dict[str, Any] | None = None,
 ) -> None:
-    """Send a desktop notification to the calling PAM user using dynamic pwd lookup."""
+    """Send a detailed desktop notification to the calling PAM user using dynamic pwd lookup."""
     if not policy.get("notify_desktop", True) or not pam_user:
         return
 
@@ -758,8 +766,11 @@ def notify_user(
         return
 
     urgency = "critical" if verdict == "DENY" or risk == "critical" else "normal"
-    title = f"sudo-safeguard [{verdict} / {risk}]"
-    body = f"{cmd_display[:120]}\n{reason}"
+    if human_context is not None:
+        title, body = format_desktop_notification(human_context)
+    else:
+        title = f"sudo-safeguard [{verdict} / {risk}]"
+        body = f"{cmd_display[:120]}\n{reason}"
     try:
         subprocess.Popen(
             [
@@ -905,8 +916,18 @@ def main() -> int:
         return 0
 
     cmd_display = " ".join(parsed.target_argv) if parsed.target_argv else " ".join(sudo_argv)
-    sys.stderr.write(f"[sudo-safeguard] {verdict} ({risk}): {reason} — password required.\n")
-    notify_user(pam_user, policy, verdict, risk, cmd_display, reason)
+    human_ctx = resp.get("human_context")
+    if not isinstance(human_ctx, dict):
+        human_ctx = build_human_context(req, resp)
+
+    if policy.get("notify_tty", True):
+        write_tty_banner(format_tty_banner(human_ctx), pam_tty=os.environ.get("PAM_TTY", ""))
+    else:
+        sys.stderr.write(f"[sudo-safeguard] {verdict} ({risk}): {reason} — password required.\n")
+
+    # Skip redundant desktop popups on coalesced circuit-breaker retry loops
+    if not resp.get("log_coalesced", False):
+        notify_user(pam_user, policy, verdict, risk, cmd_display, reason, human_context=human_ctx)
     return 1
 
 

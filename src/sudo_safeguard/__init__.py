@@ -11,7 +11,7 @@ from sudo_safeguard.schema import (
     format_llm_user_msg,
 )
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
 
 __all__ = [
     "__version__",

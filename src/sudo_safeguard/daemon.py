@@ -30,6 +30,7 @@ from sudo_safeguard.ast_guard import check_ast_guard
 from sudo_safeguard.audit_log import HashChainedAuditLog
 from sudo_safeguard.auditor import LlamaSupervisor
 from sudo_safeguard.circuit_breaker import SessionCircuitBreaker
+from sudo_safeguard.human_context import build_human_context
 from sudo_safeguard.policy import (
     DEFAULT_LOG_PATH,
     DEFAULT_POLICY_PATH,
@@ -225,6 +226,11 @@ class SudoGuardDaemon:
         if "rule_name" in decision:
             result["policy_rule"] = decision["rule_name"]
 
+        # Attach structured, sanitized human-approval context (origin, consequences, risk chips, summary hash)
+        # whenever a command requires manual password confirmation (or is flagged in dry-run/shadow mode)
+        if result["verdict"] != "ALLOW":
+            result["human_context"] = build_human_context(req, result)
+
         # Coalesce rapid repeated circuit_breaker DENY log entries (never suppresses ALLOW or other stages)
         should_write_audit = True
         suppressed_breaker_logs = 0
@@ -232,6 +238,8 @@ class SudoGuardDaemon:
             should_write_audit, suppressed_breaker_logs = self.circuit_breaker.should_log_breaker_hit(
                 user, tty, dry_run=dry_run
             )
+            if not should_write_audit:
+                result["log_coalesced"] = True
 
         if should_write_audit:
             audit_entry: dict[str, Any] = {

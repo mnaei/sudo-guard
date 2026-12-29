@@ -287,6 +287,9 @@ def validate_policy(policy: Any, policy_path: Path | None = None) -> ConfigCheck
     if "notify_desktop" in policy and not isinstance(policy["notify_desktop"], bool):
         errors.append("'notify_desktop' must be a boolean")
 
+    if "notify_tty" in policy and not isinstance(policy["notify_tty"], bool):
+        errors.append("'notify_tty' must be a boolean")
+
     if policy_path is not None and policy_path.exists():
         try:
             st = os.stat(policy_path)
