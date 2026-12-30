@@ -21,6 +21,21 @@ from pathlib import Path
 from typing import Any
 
 from sudo_safeguard.self_protect import unwrap_command_wrappers
+from sudo_safeguard.terminal_ui import (
+    SGR_BOLD,
+    SGR_DIM,
+    VERDICT_BOLD_SGR,
+    WIDE_BREAKPOINT,
+    display_width,
+    format_kv_lines,
+    get_terminal_width,
+    style,
+    supports_color,
+    supports_unicode,
+    to_ascii_safe,
+    wrap_delimited,
+    wrap_text,
+)
 
 # Escape sequence and invisible/BiDi character strippers (anti-spoofing)
 _ANSI_CSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
@@ -63,7 +78,12 @@ _AUTH_PATHS: tuple[str, ...] = (
 _VALID_TTY_DEV_RE = re.compile(r"^/dev/(?:pts/\d+|tty[A-Za-z0-9]*|console)$")
 
 
-def sanitize_for_display(value: str, *, max_len: int = 240) -> str:
+def sanitize_for_display(
+    value: str,
+    *,
+    max_len: int = 240,
+    show_truncated_count: bool = False,
+) -> str:
     """Strip ANSI escapes, BiDi/invisible Unicode, and control chars for safe single-line display."""
     s = str(value or "")
     s = _ANSI_OSC_RE.sub("", s)
@@ -72,7 +92,16 @@ def sanitize_for_display(value: str, *, max_len: int = 240) -> str:
     s = _INVISIBLE_BIDI_RE.sub("", s)
     s = _CTRL_CHARS_RE.sub(" ", s)
     s = " ".join(s.split())
-    if max_len > 3 and len(s) > max_len:
+    if len(s) <= max_len:
+        return s
+    if show_truncated_count and max_len > 16:
+        omitted = len(s) - max_len
+        suffix = f"... (+{omitted} chars)"
+        cut = max(1, max_len - len(suffix))
+        omitted = len(s) - cut
+        suffix = f"... (+{omitted} chars)"
+        return s[:cut].rstrip() + suffix
+    if max_len > 3:
         return s[: max_len - 3] + "..."
     return s[:max_len]
 
@@ -299,7 +328,7 @@ def build_human_context(req: dict[str, Any], resp: dict[str, Any]) -> dict[str, 
     reason = sanitize_for_display(str(resp.get("reason") or "Flagged by sudo-safeguard."), max_len=200)
 
     raw_cmd = " ".join(str(a) for a in (req.get("target_argv") or req.get("sudo_argv") or []))
-    command = sanitize_for_display(raw_cmd, max_len=180)
+    command = sanitize_for_display(raw_cmd, max_len=240, show_truncated_count=True)
     resolved_binary = sanitize_for_display(str(req.get("resolved_binary") or ""), max_len=120)
     cwd = sanitize_for_display(str(req.get("cwd") or ""), max_len=120)
     origin = format_origin_chain(req.get("ancestry") or [])
@@ -325,39 +354,140 @@ def build_human_context(req: dict[str, Any], resp: dict[str, Any]) -> dict[str, 
     return core
 
 
-def format_tty_banner(ctx: dict[str, Any]) -> str:
-    """Format a compact, high-clarity terminal banner shown right before `[sudo] password:`."""
-    verdict = ctx.get("verdict", "WARN")
-    risk = ctx.get("risk", "high")
-    stage = ctx.get("stage", "unknown")
-    origin = ctx.get("origin", "unknown")
-    command = ctx.get("command", "")
-    binary = ctx.get("resolved_binary", "")
-    cwd = ctx.get("cwd", "")
-    reason = ctx.get("reason", "")
-    chips = ctx.get("risk_chips") or []
-    consequences = ctx.get("consequences") or []
+def format_tty_banner(
+    ctx: dict[str, Any],
+    *,
+    width: int = 80,
+    use_color: bool = False,
+    use_unicode: bool = True,
+) -> str:
+    """Format a responsive, high-clarity terminal banner shown right before `[sudo] password:`."""
+    cols = max(36, int(width))
+    def _clean(s: str, max_len: int) -> str:
+        c = sanitize_for_display(s, max_len=max_len)
+        return c if use_unicode else to_ascii_safe(c)
 
-    header = f"sudo-safeguard [{verdict} · {risk} · {stage}]"
-    lines = [
-        f"┌─ {header} " + "─" * max(4, 72 - len(header)),
-        f"│ Origin:       {origin}",
-        f"│ Command:      {command}",
-    ]
-    loc_bits: list[str] = []
+    verdict = _clean(str(ctx.get("verdict", "WARN")), 16)
+    risk = _clean(str(ctx.get("risk", "high")), 16)
+    stage = _clean(str(ctx.get("stage", "unknown")), 32)
+    origin = _clean(str(ctx.get("origin", "unknown")), 240)
+    command = _clean(str(ctx.get("command", "")), 260)
+    binary = _clean(str(ctx.get("resolved_binary", "")), 120)
+    cwd = _clean(str(ctx.get("cwd", "")), 120)
+    reason = _clean(str(ctx.get("reason", "")), 240)
+    chips = [_clean(str(c), 48) for c in (ctx.get("risk_chips") or []) if c]
+    consequences = [_clean(str(c), 240) for c in (ctx.get("consequences") or []) if c]
+
+    # Glyphs degrade cleanly on non-UTF-8 locales; zero borders/rules so wrapping never shatters
+    dot, bullet = ("·", "• ") if use_unicode else ("/", "* ")
+
+    verdict_sgr = VERDICT_BOLD_SGR.get(verdict, SGR_BOLD)
+    stacked = cols < WIDE_BREAKPOINT
+    indent = "" if stacked else "  "
+    label_col = 13  # len("Why flagged:") == 12 + 1 space
+    indent_w = len(indent)
+    value_w = max(16, (cols - indent_w - 2) if stacked else (cols - indent_w - label_col))
+    bullet_w = display_width(bullet)
+
+    header = f"sudo-safeguard [{verdict} {dot} {risk} {dot} {stage}]"
+    lines: list[str] = [style(hline, verdict_sgr, use_color=use_color) for hline in wrap_text(header, cols)]
+
+    origin_parts = [p.strip() for p in origin.split(" -> ") if p.strip()]
+    origin_lines = (
+        wrap_delimited(origin_parts, " -> ", value_w, trailing_sep=True)
+        if len(origin_parts) > 1
+        else wrap_text(origin, value_w)
+    )
+    lines.extend(
+        format_kv_lines(
+            "Origin:",
+            origin_lines,
+            width=cols,
+            indent=indent,
+            label_col=label_col,
+            stacked=stacked,
+            use_color=use_color,
+        )
+    )
+
+    lines.extend(
+        format_kv_lines(
+            "Command:",
+            wrap_text(command, value_w),
+            width=cols,
+            indent=indent,
+            label_col=label_col,
+            stacked=stacked,
+            use_color=use_color,
+            value_sgr=SGR_BOLD,
+        )
+    )
+
+    # Pack binary/cwd cleanly on " | " and risk chips on spaces so [chip] tags stay intact
+    context_lines: list[str] = []
+    meta_bits: list[str] = []
     if binary:
-        loc_bits.append(binary)
+        meta_bits.append(binary)
     if cwd:
-        loc_bits.append(f"cwd: {cwd}")
-    if chips:
-        loc_bits.append(" ".join(f"[{c}]" for c in chips))
-    if loc_bits:
-        lines.append(f"│ Context:      {' | '.join(loc_bits)}")
-    lines.append(f"│ Why flagged:  {reason}")
+        meta_bits.append(f"cwd: {cwd}")
+    chip_items = [f"[{c}]" for c in chips]
+    if meta_bits and chip_items:
+        # Combine on one line if it fits comfortably; otherwise stack chips cleanly beneath meta
+        combined = " | ".join([*meta_bits, " ".join(chip_items)])
+        if display_width(combined) <= value_w:
+            context_lines = [combined]
+        else:
+            context_lines.extend(wrap_delimited(meta_bits, " | ", value_w))
+            context_lines.extend(wrap_delimited(chip_items, " ", value_w))
+    elif meta_bits:
+        context_lines.extend(wrap_delimited(meta_bits, " | ", value_w))
+    elif chip_items:
+        context_lines.extend(wrap_delimited(chip_items, " ", value_w))
+
+    if context_lines:
+        lines.extend(
+            format_kv_lines(
+                "Context:",
+                context_lines,
+                width=cols,
+                indent=indent,
+                label_col=label_col,
+                stacked=stacked,
+                use_color=use_color,
+            )
+        )
+
+    lines.extend(
+        format_kv_lines(
+            "Why flagged:",
+            wrap_text(reason, value_w),
+            width=cols,
+            indent=indent,
+            label_col=label_col,
+            stacked=stacked,
+            use_color=use_color,
+        )
+    )
+
     for idx, cons in enumerate(consequences):
-        prefix = "│ If approved:  • " if idx == 0 else "│               • "
-        lines.append(f"{prefix}{cons}")
-    lines.append("└─ Review carefully before entering your password (Ctrl+C to cancel) ────")
+        cons_lines = wrap_text(cons, max(12, value_w - bullet_w))
+        lines.extend(
+            format_kv_lines(
+                "If approved:" if idx == 0 else "",
+                cons_lines,
+                width=cols,
+                indent=indent,
+                label_col=label_col,
+                stacked=stacked,
+                use_color=use_color,
+                bullet=bullet,
+            )
+        )
+
+    footer = "Review carefully before entering your password (Ctrl+C to cancel)"
+    for fline in wrap_text(footer, max(16, cols - indent_w)):
+        lines.append(f"{indent}{style(fline, SGR_DIM, use_color=use_color)}")
+
     return "\n".join(lines) + "\n"
 
 
@@ -395,13 +525,27 @@ def resolve_safe_tty_path(pam_tty: str) -> str | None:
     return norm
 
 
+def _write_all_nonblock(fd: int, data: bytes) -> None:
+    """Best-effort write of full buffer to an O_NONBLOCK TTY fd."""
+    view = memoryview(data)
+    written = 0
+    while written < len(data):
+        try:
+            n = os.write(fd, view[written:])
+        except BlockingIOError:
+            break
+        if n <= 0:
+            break
+        written += n
+
+
 def write_tty_banner(
     banner: str,
     *,
     pam_tty: str = "",
     fallback_stream: Any = None,
 ) -> bool:
-    """Safely write the approval context banner directly to the calling TTY (or stderr fallback).
+    """Safely write a pre-formatted banner directly to the calling TTY (or stderr fallback).
 
     Opens the validated `/dev/...` TTY with O_NOFOLLOW | O_NONBLOCK and verifies S_ISCHR + isatty
     so an untrusted environment can never trick root into writing to a regular file or symlink.
@@ -421,7 +565,7 @@ def write_tty_banner(
             fd = os.open(tty_path, flags)
             st = os.fstat(fd)
             if stat.S_ISCHR(st.st_mode) and os.isatty(fd):
-                os.write(fd, data)
+                _write_all_nonblock(fd, data)
                 return True
         except OSError:
             pass
@@ -434,6 +578,63 @@ def write_tty_banner(
 
     stream = fallback_stream if fallback_stream is not None else sys.stderr
     try:
+        stream.write(banner)
+        stream.flush()
+        return True
+    except OSError:
+        return False
+
+
+def render_and_write_tty_banner(
+    ctx: dict[str, Any],
+    *,
+    pam_tty: str = "",
+    fallback_stream: Any = None,
+) -> bool:
+    """Open the validated PAM_TTY once, detect its real width/capabilities, format, and write."""
+    tty_path = resolve_safe_tty_path(pam_tty)
+    if tty_path:
+        flags = (
+            os.O_WRONLY
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+            | getattr(os, "O_NOCTTY", 0)
+            | getattr(os, "O_CLOEXEC", 0)
+        )
+        fd = -1
+        try:
+            fd = os.open(tty_path, flags)
+            st = os.fstat(fd)
+            if stat.S_ISCHR(st.st_mode) and os.isatty(fd):
+                width = get_terminal_width(fd=fd)
+                use_color = supports_color(fd=fd)
+                use_unicode = supports_unicode()
+                banner = format_tty_banner(
+                    ctx, width=width, use_color=use_color, use_unicode=use_unicode
+                )
+                _write_all_nonblock(fd, banner.encode("utf-8", errors="replace"))
+                return True
+        except OSError:
+            pass
+        finally:
+            if fd >= 0:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+
+    stream = fallback_stream if fallback_stream is not None else sys.stderr
+    try:
+        stream_fd: int | None = None
+        if hasattr(stream, "fileno"):
+            try:
+                stream_fd = stream.fileno()
+            except OSError:
+                stream_fd = None
+        width = get_terminal_width(fd=stream_fd)
+        use_color = supports_color(fd=stream_fd, stream=stream)
+        use_unicode = supports_unicode(stream=stream)
+        banner = format_tty_banner(ctx, width=width, use_color=use_color, use_unicode=use_unicode)
         stream.write(banner)
         stream.flush()
         return True

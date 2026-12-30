@@ -30,8 +30,7 @@ from typing import Any
 from sudo_safeguard.human_context import (
     build_human_context,
     format_desktop_notification,
-    format_tty_banner,
-    write_tty_banner,
+    render_and_write_tty_banner,
 )
 from sudo_safeguard.policy import (
     DEFAULT_POLICY_PATH,
@@ -921,7 +920,7 @@ def main() -> int:
         human_ctx = build_human_context(req, resp)
 
     if policy.get("notify_tty", True):
-        write_tty_banner(format_tty_banner(human_ctx), pam_tty=os.environ.get("PAM_TTY", ""))
+        render_and_write_tty_banner(human_ctx, pam_tty=os.environ.get("PAM_TTY", ""))
     else:
         sys.stderr.write(f"[sudo-safeguard] {verdict} ({risk}): {reason} — password required.\n")
 

@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [0.1.4] - 2026-12-29 *(Work in Progress / Experimental)*
+
+### Changed
+- **Minimalist, Zero-Dependency Responsive TTY & CLI Layout (`src/sudo_safeguard/terminal_ui.py`):**
+  - Removed box-drawing borders and fixed horizontal rules from the PAM approval banner and `sudo-safeguard-ctl status` so output never shatters on narrow panes or terminal resizes.
+  - Queries the real live `PAM_TTY` dimensions (`os.get_terminal_size(fd)`), color capability (`NO_COLOR` / `TERM=dumb`), and UTF-8/ASCII locale directly on the opened character device (`render_and_write_tty_banner`) before rendering.
+  - Uses true terminal cell-width wrapping (ANSI-aware, wide CJK & combining chars), hyphen-safe word wrapping, delimited wrapping for `Origin` (` -> `) chains and `[chip]` tags, and two clean breakpoints: indented side-by-side (`>= 76` cols) and stacked (`< 76` cols), capped at `104` cols.
+  - Updated `sudo-safeguard-ctl explain` and `logs` to adapt to live terminal width / `$COLUMNS` with hanging indents and ANSI/BiDi sanitization of logged strings while keeping piped `logs` single-line for `grep`/`awk`.
+  - Raised displayed command cap to 240 chars and explicitly marks truncated tails with `... (+N chars)`.
+
+### Fixed
+- Eliminated a Unix-socket bind-before-listen race in daemon test startup via `SudoGuardDaemon.wait_until_ready()`.
+
+---
+
 ## [0.1.3] - 2026-12-29 *(Work in Progress / Experimental)*
 
 ### Added

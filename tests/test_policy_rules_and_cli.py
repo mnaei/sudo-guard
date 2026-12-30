@@ -41,7 +41,7 @@ class _FakeSupervisor:
 
 
 def test_package_version_is_1_1_0() -> None:
-    assert __version__ == "0.1.3"
+    assert __version__ == "0.1.4"
 
 
 def test_strict_example_policy_validates_cleanly() -> None:

@@ -14,7 +14,7 @@ from typing import Any
 
 from sudo_safeguard.ast_guard import analyze_request_ast
 from sudo_safeguard.audit_log import verify_audit_log
-from sudo_safeguard.human_context import build_human_context
+from sudo_safeguard.human_context import build_human_context, sanitize_for_display
 from sudo_safeguard.pam_helper import build_request_payload, query_daemon
 from sudo_safeguard.policy import (
     DEFAULT_LOG_PATH,
@@ -28,34 +28,84 @@ from sudo_safeguard.policy import (
 )
 from sudo_safeguard.router import ModernBertRouter
 from sudo_safeguard.self_protect import check_self_protection
+from sudo_safeguard.terminal_ui import (
+    SGR_BOLD,
+    SGR_DIM,
+    VERDICT_BOLD_SGR,
+    VERDICT_SGR,
+    WIDE_BREAKPOINT,
+    display_width,
+    format_kv_lines,
+    get_terminal_width,
+    style,
+    supports_color,
+    supports_unicode,
+    to_ascii_safe,
+    wrap_delimited,
+    wrap_text,
+)
 
-COLORS = {
-    "ALLOW": "\033[32m",
-    "WARN": "\033[33m",
-    "DENY": "\033[31m",
-    "RESET": "\033[0m",
-    "DIM": "\033[2m",
-}
+
+def _should_wrap_stdout(explicit_width: int | None) -> bool:
+    if explicit_width is not None:
+        return True
+    env_cols = os.environ.get("COLUMNS", "").strip()
+    if env_cols.isdigit() and int(env_cols) > 0:
+        return True
+    return sys.stdout.isatty()
 
 
-def fmt_record(rec: dict[str, Any]) -> str:
-    use_color = sys.stdout.isatty()
-    v = str(rec.get("verdict", "?"))
-    c = COLORS.get(v, "") if use_color else ""
-    r = COLORS["RESET"] if use_color else ""
-    d = COLORS["DIM"] if use_color else ""
+def fmt_record(
+    rec: dict[str, Any],
+    *,
+    width: int | None = None,
+    use_color: bool | None = None,
+    wrap: bool | None = None,
+) -> str:
+    color = supports_color(stream=sys.stdout) if use_color is None else use_color
+    do_wrap = _should_wrap_stdout(width) if wrap is None else wrap
+    cols = max(36, width) if width is not None else get_terminal_width()
 
-    ts = str(rec.get("ts", ""))[:19].replace("T", " ")
-    risk = str(rec.get("risk", "?"))
-    lat = rec.get("latency_ms", "?")
-    action = rec.get("action", "?")
-    stage = rec.get("stage", "")
+    v = sanitize_for_display(str(rec.get("verdict", "?")), max_len=16)
+    ts = sanitize_for_display(str(rec.get("ts", ""))[:19].replace("T", " "), max_len=24)
+    risk = sanitize_for_display(str(rec.get("risk", "?")), max_len=16)
+    lat = sanitize_for_display(str(rec.get("latency_ms", "?")), max_len=16)
+    action = sanitize_for_display(str(rec.get("action", "?")), max_len=32)
+    stage = sanitize_for_display(str(rec.get("stage", "")), max_len=32)
     stage_str = f", {stage}" if stage else ""
     argv = rec.get("target_argv") or rec.get("sudo_argv") or []
-    cmd = " ".join(str(x) for x in argv)
-    reason = rec.get("reason", "")
+    cmd = sanitize_for_display(" ".join(str(x) for x in argv), max_len=1000)
+    reason = sanitize_for_display(str(rec.get("reason", "")), max_len=1000)
     dry = " [DRY-RUN]" if rec.get("dry_run") else ""
-    return f"{d}{ts}{r} {c}{v:5s}{r} ({risk:8s}, {lat}ms{stage_str}, {action}){dry}\n  cmd: {cmd}\n  why: {reason}"
+
+    ts_styled = style(ts, SGR_DIM, use_color=color)
+    v_styled = style(f"{v:5s}", VERDICT_SGR.get(v, ""), use_color=color)
+    meta_plain = f"({risk:8s}, {lat}ms{stage_str}, {action}){dry}"
+
+    if not do_wrap:
+        return f"{ts_styled} {v_styled} {meta_plain}\n  cmd: {cmd}\n  why: {reason}"
+
+    header_plain = f"{ts} {v:5s} {meta_plain}"
+    lines: list[str] = []
+    if display_width(header_plain) <= cols:
+        lines.append(f"{ts_styled} {v_styled} {meta_plain}")
+    else:
+        v_compact = style(v, VERDICT_SGR.get(v, ""), use_color=color)
+        lines.append(f"{ts_styled} {v_compact}")
+        compact_meta = f"({risk}, {lat}ms{stage_str}, {action}){dry}"
+        for mline in wrap_text(compact_meta, max(16, cols - 2)):
+            lines.append(f"  {style(mline, SGR_DIM, use_color=color)}")
+
+    val_w = max(16, cols - 7)  # len("  cmd: ") == 7
+    for label, text in (("cmd:", cmd), ("why:", reason)):
+        wrapped = wrap_text(text, val_w)
+        lbl_styled = style(label, SGR_DIM, use_color=color)
+        for idx, line in enumerate(wrapped):
+            if idx == 0:
+                lines.append(f"  {lbl_styled} {line}")
+            else:
+                lines.append(f"       {line}")
+    return "\n".join(lines)
 
 
 def _current_username() -> str:
@@ -71,7 +121,8 @@ def _current_username() -> str:
 def cmd_status(args: argparse.Namespace) -> int:
     log_path = Path(args.log)
     subprocess.run(["systemctl", "status", "--no-pager", "-n", "5", "sudo-safeguard.service"], check=False)
-    print("\n--- Recent decisions ---")
+    use_color = supports_color(stream=sys.stdout)
+    print("\n" + style("Recent decisions:", SGR_BOLD, use_color=use_color))
     if log_path.exists():
         lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-5:]
         if not lines:
@@ -430,44 +481,144 @@ def cmd_explain(args: argparse.Namespace) -> int:
         print(json.dumps(report, indent=2, ensure_ascii=False))
         return 0
 
-    print(f"Command: {' '.join(req['target_argv'])}")
-    print(f"Binary:  {req['resolved_binary'] or '(unresolved)'} | CWD: {req['cwd'] or '(unknown)'} | User: {req['user']} -> {req['target_user']}")
-    if policy_note:
-        print(f"Policy:  {policy_note}")
-    print(f"Stage 0 (self-protect):  {'DENY (' + stage0['source'] + ') - ' + stage0['reason'] if stage0 else 'PASS'}")
-    print(
-        f"Stage 0.5 (AST/{ast_analysis.backend}): "
-        + (
-            f"DENY ({stage05['source']}) - {stage05['reason']}"
-            if stage05
-            else f"PASS ({len(ast_analysis.commands)} command(s) parsed)"
+    print(format_explain_report(report))
+    return 0
+
+
+def format_explain_report(
+    report: dict[str, Any],
+    *,
+    width: int | None = None,
+    use_color: bool | None = None,
+    use_unicode: bool | None = None,
+) -> str:
+    """Format `sudo-safeguard-ctl explain` output responsively for any terminal width."""
+    cols = max(36, width) if width is not None else get_terminal_width()
+    color = supports_color(stream=sys.stdout) if use_color is None else use_color
+    unicode_ok = supports_unicode(stream=sys.stdout) if use_unicode is None else use_unicode
+    stacked = cols < WIDE_BREAKPOINT
+    bullet = "• " if unicode_ok else "* "
+    dash = "—" if unicode_ok else "-"
+
+    req = report["request"]
+    stage0 = report.get("stage0_self_protect")
+    ast_info = report["stage0_5_ast"]
+    stage05 = ast_info.get("decision")
+    policy_rule = report.get("policy_rule")
+    policy_rule_superseded = bool(report.get("policy_rule_superseded"))
+    policy_note = report.get("policy_note")
+    live_daemon = report.get("live_daemon")
+    live_error = report.get("live_daemon_error")
+    sys1_offline = report.get("sys1_offline")
+    eff = report["effective"]
+    eff_verdict = str(eff.get("verdict") or "")
+    eff_stage = str(eff.get("stage") or "")
+    eff_reason = str(eff.get("reason") or "")
+    human_ctx = report.get("human_context") or {}
+
+    lines: list[str] = []
+
+    def _clean(s: str, max_len: int = 1000) -> str:
+        c = sanitize_for_display(s, max_len=max_len)
+        return c if unicode_ok else to_ascii_safe(c)
+
+    def _add(
+        label: str,
+        text: str,
+        *,
+        label_col: int = 25,
+        value_sgr: str = "",
+        bullet_str: str = "",
+        delimited: tuple[list[str], str] | None = None,
+    ) -> None:
+        eff_col = max(label_col, display_width(label) + 1) if label else label_col
+        avail = max(16, (cols - 2 - display_width(bullet_str)) if stacked else (cols - eff_col - display_width(bullet_str)))
+        if delimited is not None:
+            vlines = wrap_delimited([_clean(x) for x in delimited[0]], delimited[1], avail)
+        else:
+            vlines = wrap_text(_clean(text), avail)
+        lines.extend(
+            format_kv_lines(
+                label,
+                vlines,
+                width=cols,
+                label_col=label_col,
+                stacked=stacked,
+                use_color=color,
+                value_sgr=value_sgr,
+                bullet=bullet_str,
+            )
         )
+
+    _add("Command:", " ".join(str(x) for x in req["target_argv"]), label_col=9, value_sgr=SGR_BOLD)
+    meta_parts = [
+        sanitize_for_display(req["resolved_binary"] or "(unresolved)", max_len=120),
+        f"CWD: {sanitize_for_display(req['cwd'] or '(unknown)', max_len=120)}",
+        f"User: {sanitize_for_display(req['user'], max_len=40)} -> {sanitize_for_display(req['target_user'], max_len=40)}",
+    ]
+    _add("Binary:", "", label_col=9, delimited=(meta_parts, " | "))
+    if policy_note:
+        _add("Policy:", str(policy_note), label_col=9)
+
+    s0_text = f"DENY ({stage0['source']}) - {stage0['reason']}" if stage0 else "PASS"
+    _add("Stage 0 (self-protect):", s0_text, value_sgr=VERDICT_SGR["DENY"] if stage0 else VERDICT_SGR["ALLOW"])
+
+    ast_backend = ast_info.get("backend", "unknown")
+    ast_cmds = ast_info.get("commands") or []
+    s05_text = (
+        f"DENY ({stage05['source']}) - {stage05['reason']}"
+        if stage05
+        else f"PASS ({len(ast_cmds)} command(s) parsed)"
     )
-    for c in ast_analysis.commands:
-        redir_s = f" redirects={c.redirects}" if c.redirects else ""
-        print(f"  [{c.source_context}] {' '.join(c.argv)}{redir_s}")
+    _add(
+        f"Stage 0.5 (AST/{ast_backend}):",
+        s05_text,
+        value_sgr=VERDICT_SGR["DENY"] if stage05 else VERDICT_SGR["ALLOW"],
+    )
+    for c in ast_cmds:
+        redir_s = f" redirects={c['redirects']}" if c.get("redirects") else ""
+        cmd_line = _clean(f"[{c['source_context']}] {' '.join(c['argv'])}{redir_s}")
+        for idx, wl in enumerate(wrap_text(cmd_line, max(16, cols - 4))):
+            lines.append(("  " if idx == 0 else "    ") + style(wl, SGR_DIM, use_color=color))
+
     if policy_rule is not None:
         sup_note = " [SUPERSEDED by Stage 0/0.5]" if policy_rule_superseded else ""
-        print(f"Policy rule:             {policy_rule['verdict']} ({policy_rule['source']}){sup_note} - {policy_rule['reason']}")
+        pr_text = f"{policy_rule['verdict']} ({policy_rule['source']}){sup_note} - {policy_rule['reason']}"
+        _add("Policy rule:", pr_text)
     else:
-        print("Policy rule:             (no match)")
+        _add("Policy rule:", "(no match)")
+
     if live_daemon is not None:
-        print(f"Live daemon:             {live_daemon.get('verdict')} ({live_daemon.get('stage')}, {live_daemon.get('latency_ms')}ms) - {live_daemon.get('reason')}")
+        ld_text = f"{live_daemon.get('verdict')} ({live_daemon.get('stage')}, {live_daemon.get('latency_ms')}ms) - {live_daemon.get('reason')}"
+        _add("Live daemon:", ld_text)
     elif live_error:
-        print(f"Live daemon:             unavailable ({live_error})")
+        _add("Live daemon:", f"unavailable ({live_error})")
     elif sys1_offline is not None:
         if sys1_offline.get("available"):
             tel = sys1_offline.get("telemetry") or {}
-            print(f"Stage 1 (offline Sys1):  P(ALLOW)={tel.get('p_allow')} P(WARN)={tel.get('p_warn')} P(DENY)={tel.get('p_deny')} (t_allow={sys1_offline.get('t_allow')}, t_deny={sys1_offline.get('t_deny')})")
+            s1_text = (
+                f"P(ALLOW)={tel.get('p_allow')} P(WARN)={tel.get('p_warn')} P(DENY)={tel.get('p_deny')} "
+                f"(t_allow={sys1_offline.get('t_allow')}, t_deny={sys1_offline.get('t_deny')})"
+            )
+            _add("Stage 1 (offline Sys1):", s1_text)
         else:
-            print(f"Stage 1 (offline Sys1):  skipped ({sys1_offline.get('reason')})")
-    print(f"Effective outcome:       {eff_verdict} [{eff_stage}] — {eff_reason}")
+            _add("Stage 1 (offline Sys1):", f"skipped ({sys1_offline.get('reason')})")
+
+    _add(
+        "Effective outcome:",
+        f"{eff_verdict} [{eff_stage}] {dash} {eff_reason}",
+        value_sgr=VERDICT_BOLD_SGR.get(eff_verdict, SGR_BOLD),
+    )
+
     consequences = human_ctx.get("consequences") or []
-    if consequences:
-        for idx, cons in enumerate(consequences):
-            lbl = "If approved:            " if idx == 0 else "                        "
-            print(f"{lbl} • {cons}")
-    return 0
+    for idx, cons in enumerate(consequences):
+        _add(
+            "If approved:" if idx == 0 else "",
+            str(cons),
+            bullet_str=bullet,
+        )
+
+    return "\n".join(lines)
 
 
 def cmd_reset_breaker(args: argparse.Namespace) -> int:
